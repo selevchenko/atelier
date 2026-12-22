@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:dio/dio.dart';
+import 'package:uuid/uuid.dart';
 
 import 'db.dart';
 import 'models.dart';
@@ -16,6 +17,7 @@ class ApiClient {
   final Dio _dio;
   String? token;
   String? accountId;
+  final Map<String, String> _pendingIdempotencyKeys = {};
   void Function()? onUnauthorized;
 
   ApiClient(this.db)
@@ -106,11 +108,47 @@ class ApiClient {
     return _asMap(data);
   }
 
+  Future<Map<String, dynamic>> _getAllMap(
+    String path, {
+    Map<String, dynamic>? query,
+    int pageSize = 200,
+  }) async {
+    final first = await getMap(path, query: {
+      ...?query,
+      'limit': pageSize,
+      'offset': 0,
+    });
+    final items = <dynamic>[...(first['items'] as List? ?? const [])];
+    var last = first;
+    var hasMore = first['has_more'] == true;
+    var offset = items.length;
+    while (hasMore && items.isNotEmpty) {
+      final next = await getMap(path, query: {
+        ...?query,
+        'limit': pageSize,
+        'offset': offset,
+      });
+      final page = next['items'] as List? ?? const [];
+      if (page.isEmpty) break;
+      items.addAll(page);
+      last = next;
+      offset += page.length;
+      hasMore = next['has_more'] == true;
+    }
+    return {
+      ...last,
+      'items': items,
+      'limit': pageSize,
+      'offset': 0,
+      'has_more': false,
+    };
+  }
+
   Future<List<Map<String, dynamic>>> getItems(
     String path, {
     Map<String, dynamic>? query,
   }) async {
-    return _items(await getMap(path, query: query));
+    return _items(await _getAllMap(path, query: query));
   }
 
   Future<Map<String, dynamic>> postMap(
@@ -119,17 +157,24 @@ class ApiClient {
     String? idempotencyKey,
     bool skipAuth = false,
   }) async {
+    final bodyMap = body ?? const <String, dynamic>{};
+    final requestKey = '${accountId ?? 'public'}|$path|${jsonEncode(bodyMap)}';
+    final effectiveKey = idempotencyKey ??
+        _pendingIdempotencyKeys.putIfAbsent(
+            requestKey, () => const Uuid().v4());
     final data = await _send(
       () => _dio.post(
         path,
-        data: body ?? {},
+        data: bodyMap,
         options: _options(
           extra: {'skipAuth': skipAuth},
-          idempotencyKey: idempotencyKey,
+          idempotencyKey: effectiveKey,
         ),
       ),
       skipAuth: skipAuth,
     );
+    if (idempotencyKey == null) _pendingIdempotencyKeys.remove(requestKey);
+    await db.clearCache();
     return _asMap(data);
   }
 
@@ -138,6 +183,7 @@ class ApiClient {
     Map<String, dynamic>? body,
   }) async {
     final data = await _send(() => _dio.patch(path, data: body ?? {}));
+    await db.clearCache();
     return _asMap(data);
   }
 
@@ -146,6 +192,7 @@ class ApiClient {
     Map<String, dynamic>? body,
   }) async {
     final data = await _send(() => _dio.put(path, data: body ?? {}));
+    await db.clearCache();
     return _asMap(data);
   }
 
@@ -213,6 +260,7 @@ class ApiClient {
     } catch (_) {}
     token = null;
     accountId = null;
+    _pendingIdempotencyKeys.clear();
   }
 
   Future<Map<String, dynamic>> requestActivation(String phone) {
@@ -281,7 +329,7 @@ class ApiClient {
       if (status != null) 'status': status,
     };
     final key = 'orders:${scope ?? ''}:${status ?? ''}';
-    return _cached(key, () => getMap('/api/v2/orders', query: query), _items);
+    return _cached(key, () => _getAllMap('/api/v2/orders', query: query), _items);
   }
 
   Future<ApiResult<Map<String, dynamic>>> getOrder(String id) {
@@ -349,7 +397,7 @@ class ApiClient {
   Future<ApiResult<Map<String, dynamic>>> getNotifications() {
     return _cached(
       'notifications',
-      () => getMap('/api/v2/notifications'),
+      () => _getAllMap('/api/v2/notifications'),
       _asMap,
     );
   }

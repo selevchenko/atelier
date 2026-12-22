@@ -32,6 +32,7 @@ class ClientShell extends StatefulWidget {
 
 class _ClientShellState extends State<ClientShell> {
   int _index = 0;
+  final Set<int> _visited = {0};
 
   static final _tabs = <_Tab>[
     _Tab('Каталог', 'Каталог', Icons.grid_view_rounded,
@@ -48,11 +49,17 @@ class _ClientShellState extends State<ClientShell> {
       drawer: const AppDrawer(),
       body: IndexedStack(
         index: _index,
-        children: _tabs.map((e) => e.page).toList(),
+        children: [
+          for (var i = 0; i < _tabs.length; i++)
+            _visited.contains(i) ? _tabs[i].page : const SizedBox.shrink(),
+        ],
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _index,
-        onDestinationSelected: (i) => setState(() => _index = i),
+        onDestinationSelected: (i) => setState(() {
+          _index = i;
+          _visited.add(i);
+        }),
         destinations: _tabs
             .map((e) => NavigationDestination(
                   icon: Icon(e.icon),
@@ -74,6 +81,7 @@ class StaffShell extends ConsumerStatefulWidget {
 
 class _StaffShellState extends ConsumerState<StaffShell> {
   int _index = 0;
+  final Set<int> _visited = {0};
 
   List<_Tab> _tabsFor(AuthUser user) {
     if (user.hasRole('receiver')) {
@@ -131,17 +139,26 @@ class _StaffShellState extends ConsumerState<StaffShell> {
   Widget build(BuildContext context) {
     final user = ref.watch(authProvider).user!;
     final tabs = _tabsFor(user);
-    if (_index >= tabs.length) _index = 0;
+    if (_index >= tabs.length) {
+      _index = 0;
+      _visited.add(0);
+    }
     return Scaffold(
       appBar: AppBar(title: Text(tabs[_index].title)),
       drawer: const AppDrawer(),
       body: IndexedStack(
         index: _index,
-        children: tabs.map((e) => e.page).toList(),
+        children: [
+          for (var i = 0; i < tabs.length; i++)
+            _visited.contains(i) ? tabs[i].page : const SizedBox.shrink(),
+        ],
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _index,
-        onDestinationSelected: (i) => setState(() => _index = i),
+        onDestinationSelected: (i) => setState(() {
+          _index = i;
+          _visited.add(i);
+        }),
         destinations: tabs
             .map((e) => NavigationDestination(
                   icon: Icon(e.icon),

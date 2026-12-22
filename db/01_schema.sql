@@ -317,6 +317,7 @@ CREATE TABLE customer_order (
     created_at               timestamptz NOT NULL DEFAULT now(),
     updated_at               timestamptz NOT NULL DEFAULT now(),
     idempotency_key          text,
+    idempotency_fingerprint  text,
     CONSTRAINT uq_order_number UNIQUE (number),
     CONSTRAINT uq_order_idempotency UNIQUE (idempotency_key),
     CONSTRAINT chk_order_materials CHECK (materials_total >= 0),
@@ -495,6 +496,7 @@ CREATE TABLE payment (
     paid_at          timestamptz NOT NULL DEFAULT now(),
     accepted_by      uuid NOT NULL REFERENCES employee (id) ON DELETE RESTRICT,
     idempotency_key  text,
+    idempotency_fingerprint text,
     created_at       timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT chk_payment_amount CHECK (amount > 0),
     CONSTRAINT uq_payment_order_kind UNIQUE (order_id, kind),
@@ -525,6 +527,7 @@ CREATE TABLE purchase_request (
     cancelled_at      timestamptz,
     created_at        timestamptz NOT NULL DEFAULT now(),
     idempotency_key   text,
+    idempotency_fingerprint text,
     CONSTRAINT uq_purchase_idempotency UNIQUE (idempotency_key),
     CONSTRAINT chk_purchase_qty CHECK (quantity > 0),
     CONSTRAINT chk_purchase_price CHECK (unit_price IS NULL OR unit_price >= 0),
@@ -550,6 +553,7 @@ CREATE TABLE issue_request (
     note              text,
     created_at        timestamptz NOT NULL DEFAULT now(),
     idempotency_key   text,
+    idempotency_fingerprint text,
     CONSTRAINT uq_issue_idempotency UNIQUE (idempotency_key),
     CONSTRAINT chk_issue_qty CHECK (quantity > 0),
     CONSTRAINT chk_issue_idempotency CHECK (
@@ -643,6 +647,7 @@ CREATE TABLE appointment (
     no_show_at      timestamptz,
     created_at      timestamptz NOT NULL DEFAULT now(),
     idempotency_key text,
+    idempotency_fingerprint text,
     CONSTRAINT uq_appointment_idempotency UNIQUE (idempotency_key),
     CONSTRAINT chk_appointment_idempotency CHECK (
         idempotency_key IS NULL OR

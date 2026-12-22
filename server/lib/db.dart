@@ -45,6 +45,7 @@ class Db {
         final result = await _connection.runTx((session) async {
           await session.execute('SET LOCAL ROLE atelier_admin');
           await session.execute("SET LOCAL TIME ZONE 'Europe/Moscow'");
+          await session.execute("SET LOCAL statement_timeout = '15000ms'");
           await session.execute(
             Sql.named("SELECT set_config('app.account_id', @id:text, true)"),
             parameters: {'id': accountId},
