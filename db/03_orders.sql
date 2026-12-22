@@ -362,7 +362,9 @@ BEGIN
                value_text = CASE WHEN field_type = 'text'
                                  THEN v_value ->> 'value_text'
                                  ELSE NULL END,
-               note = v_value ->> 'note',
+               note = CASE WHEN v_value ? 'note'
+                           THEN v_value ->> 'note'
+                           ELSE note END,
                updated_by = v_emp,
                updated_at = now()
          WHERE id = v_field.id;
@@ -466,7 +468,9 @@ BEGIN
                value_text = CASE WHEN field_type = 'text'
                                  THEN v_value ->> 'value_text'
                                  ELSE NULL END,
-               note = v_value ->> 'note',
+               note = CASE WHEN v_value ? 'note'
+                           THEN v_value ->> 'note'
+                           ELSE note END,
                updated_by = v_emp,
                updated_at = now()
          WHERE id = v_field.id;

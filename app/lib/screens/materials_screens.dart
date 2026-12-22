@@ -263,6 +263,8 @@ class _PurchaseRequestsScreenState
     final user = ref.watch(authProvider).user;
     final isAdmin = user?.isAdmin == true;
     final canManage = isAdmin || user?.hasRole('storekeeper') == true;
+    final canCancelPurchase =
+        canManage || user?.hasRole('receiver') == true;
     final canCreate = canManage;
     final items = _items ?? const <Map<String, dynamic>>[];
     final p = AppPalette.of(context);
@@ -345,20 +347,21 @@ class _PurchaseRequestsScreenState
                               fontFamily: 'GolosText',
                               fontSize: 12,
                               color: p.muted)),
-                    if (canManage) ...[
+                    if (canManage ||
+                        (canCancelPurchase && canCancel)) ...[
                       const SizedBox(height: 6),
                       Wrap(
                         spacing: 4,
                         children: [
-                          if (canPrice)
+                          if (canManage && canPrice)
                             TextButton(
                                 onPressed: () => _price(r),
                                 child: const Text('Назначить цену')),
-                          if (status == 'purchasing')
+                          if (canManage && status == 'purchasing')
                             TextButton(
                                 onPressed: () => _receive(r),
                                 child: const Text('Получено')),
-                          if (canCancel)
+                          if (canCancelPurchase && canCancel)
                             TextButton(
                                 onPressed: () => _cancel(r),
                                 child: const Text('Отменить')),

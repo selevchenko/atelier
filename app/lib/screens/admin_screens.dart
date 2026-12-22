@@ -1463,6 +1463,7 @@ class _SchedulesScreenState extends ConsumerState<SchedulesScreen> {
                       'slot_minutes': asInt(minutes.text, 60),
                       'valid_from': from.text.trim(),
                       'valid_to': to.text.trim(),
+                      'generate_slots': true,
                     }),
                 child: const Text('Создать')),
           ],
@@ -1475,12 +1476,7 @@ class _SchedulesScreenState extends ConsumerState<SchedulesScreen> {
       return;
     }
     try {
-      final s = await ref.read(apiProvider).createSchedule(result);
-      await ref.read(apiProvider).generateSlots(
-            s['id'].toString(),
-            result['valid_from'].toString(),
-            result['valid_to'].toString(),
-          );
+      await ref.read(apiProvider).createSchedule(result);
       if (mounted) _load();
     } catch (e) {
       if (mounted) {

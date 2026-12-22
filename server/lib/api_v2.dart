@@ -2119,9 +2119,13 @@ class ApiV2 {
       final minutes = _int(body['slot_minutes']) ?? 60;
       final from = _trim(body['valid_from']);
       final to = _trim(body['valid_to']);
+      final generateSlotFlag = body['generate_slots'] == true;
       if (employeeId.isEmpty || weekday == null ||
           start.isEmpty || end.isEmpty || from.isEmpty) {
         throw V2Exception(422, 'Заполните сотрудника, день, время и дату');
+      }
+      if (generateSlotFlag && to.isEmpty) {
+        throw V2Exception(422, 'Укажите дату окончания графика');
       }
       final r = await s.execute(
         sql('''SELECT atelier.fn_employee_has_role(@emp:uuid, 'cutter')'''),
@@ -2152,7 +2156,21 @@ class ApiV2 {
           'created_by': user.employeeId,
         },
       );
-      return jsonResponse({'id': ins.first[0]}, status: 201);
+      final scheduleId = ins.first[0] as String;
+      var slotsCreated = 0;
+      if (generateSlotFlag) {
+        final gen = await s.execute(
+          sql('''SELECT atelier.fn_generate_slots(@id:uuid,
+                                                 @from:text::date,
+                                                 @to:text::date)'''),
+          parameters: {'id': scheduleId, 'from': from, 'to': to},
+        );
+        slotsCreated = _int(gen.first[0]) ?? 0;
+      }
+      return jsonResponse({
+        'id': scheduleId,
+        'slots_created': slotsCreated,
+      }, status: 201);
     });
   }
 
