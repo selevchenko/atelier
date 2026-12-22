@@ -1,0 +1,956 @@
+openapi: 3.1.0
+info:
+  title: Ателье — REST API v2
+  version: 2.0.0
+  description: |
+    Контракт REST/JSON API версии 2.0 для мобильного приложения «Ателье».
+    Авторизация — Bearer JWT, выданный после входа или активации. Роли:
+    client, receiver, cutter, seamstress, storekeeper, admin.
+    Изменяющие операции, для которых указан Idempotency-Key, повторяются
+    безопасно при том же ключе.
+  license:
+    name: Учебный проект
+servers:
+  - url: http://127.0.0.1:8084
+    description: Локальный демонстрационный стенд
+tags:
+  - name: auth
+  - name: catalog
+  - name: clients
+  - name: orders
+  - name: appointments
+  - name: materials
+  - name: notifications
+  - name: reports
+  - name: admin
+security:
+  - bearerAuth: []
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      schema: {type: string, maxLength: 200}
+    Query:
+      name: query
+      in: query
+      required: false
+      schema: {type: string}
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error: {type: string}
+    AuthRequest:
+      type: object
+      required: [login, password]
+      properties:
+        login:
+          type: string
+          description: Телефон клиента или логин сотрудника
+          examples: ["+79990000001", "receiver1"]
+        password: {type: string, format: password, minLength: 8}
+    ActivationRequest:
+      type: object
+      required: [phone]
+      properties:
+        phone: {type: string, examples: ["+79990000003"]}
+    ActivationConfirm:
+      type: object
+      required: [phone, code, password]
+      properties:
+        phone: {type: string}
+        code: {type: string, examples: ["123456"]}
+        password: {type: string, format: password, minLength: 8}
+    AuthSession:
+      type: object
+      required: [token, account]
+      properties:
+        token: {type: string}
+        account: {type: object, additionalProperties: true}
+    CatalogCard:
+      type: object
+      properties:
+        id: {type: string, format: uuid}
+        code: {type: string}
+        kind: {type: string, enum: [garment, service]}
+        name: {type: string}
+        category: {type: string, nullable: true}
+        description: {type: string, nullable: true}
+        approx_work_price: {type: number}
+        duration_days: {type: integer}
+        requires_measurement: {type: boolean}
+        active: {type: boolean}
+        fields: {type: array, items: {type: object, additionalProperties: true}}
+        norms: {type: array, items: {type: object, additionalProperties: true}}
+    OrderSummary:
+      type: object
+      additionalProperties: true
+      properties:
+        id: {type: string, format: uuid}
+        number: {type: string}
+        status:
+          type: string
+          enum: [created, awaiting_payment, awaiting_materials, awaiting_measurement,
+                 in_progress, awaiting_fitting, quality_check, ready, issued, cancelled]
+        garment_name: {type: string}
+        client_name: {type: string, nullable: true}
+        cutter_name: {type: string, nullable: true}
+        final_total: {type: number, nullable: true}
+    OrderDetail:
+      type: object
+      additionalProperties: true
+      properties:
+        id: {type: string, format: uuid}
+        number: {type: string}
+        status: {type: string}
+        requires_measurement: {type: boolean}
+        current_action: {type: string}
+        services: {type: array, items: {type: object, additionalProperties: true}}
+        materials: {type: array, items: {type: object, additionalProperties: true}}
+        payments: {type: array, items: {type: object, additionalProperties: true}}
+        appointments: {type: array, items: {type: object, additionalProperties: true}}
+        purchase_requests: {type: array, items: {type: object, additionalProperties: true}}
+        issue_requests: {type: array, items: {type: object, additionalProperties: true}}
+        totals: {type: object, additionalProperties: true}
+        permissions: {type: object, additionalProperties: {type: boolean}}
+    Items:
+      type: object
+      required: [items]
+      properties:
+        items: {type: array, items: {type: object, additionalProperties: true}}
+    Message:
+      type: object
+      additionalProperties: true
+  responses:
+    NoAuth:
+      description: Требуется авторизация
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Forbidden:
+      description: Недостаточно прав
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    NotFound:
+      description: Объект не найден
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+    Validation:
+      description: Ошибка проверки данных
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/Error'}
+paths:
+  /api/v2/auth/login:
+    post:
+      tags: [auth]
+      summary: Вход по телефону или логину
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/AuthRequest'}
+      responses:
+        '200':
+          description: Сессия
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AuthSession'}
+        '401': {$ref: '#/components/responses/NoAuth'}
+  /api/v2/auth/me:
+    get:
+      tags: [auth]
+      summary: Текущий аккаунт
+      responses:
+        '200':
+          description: Аккаунт
+          content:
+            application/json:
+              schema: {type: object, properties: {account: {type: object, additionalProperties: true}}}
+        '401': {$ref: '#/components/responses/NoAuth'}
+  /api/v2/auth/logout:
+    post:
+      tags: [auth]
+      summary: Выход и отзыв сессии
+      responses:
+        '200': {description: Сессия отозвана}
+        '401': {$ref: '#/components/responses/NoAuth'}
+  /api/v2/auth/activation/request:
+    post:
+      tags: [auth]
+      summary: Запрос SMS-кода для активации клиента
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ActivationRequest'}
+      responses:
+        '200':
+          description: Код отправлен; в демо-режиме возвращается debug_code
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v2/auth/activation/confirm:
+    post:
+      tags: [auth]
+      summary: Подтверждение телефона и установка пароля
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ActivationConfirm'}
+      responses:
+        '200':
+          description: Аккаунт активирован, сессия создана
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/AuthSession'}
+        '422': {$ref: '#/components/responses/Validation'}
+  /api/v2/auth/password-reset/request:
+    post:
+      tags: [auth]
+      summary: Запрос кода сброса пароля
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/ActivationRequest'}
+      responses:
+        '200': {description: Код отправлен}
+  /api/v2/auth/password-reset/confirm:
+    post:
+      tags: [auth]
+      summary: Сброс пароля по коду
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [phone, code, password]
+              properties:
+                phone: {type: string}
+                code: {type: string}
+                password: {type: string, minLength: 8}
+      responses:
+        '200': {description: Пароль изменён, сессии отозваны}
+  /api/v2/catalog:
+    get:
+      tags: [catalog]
+      summary: Публичный каталог изделий и услуг
+      security: []
+      responses:
+        '200':
+          description: Карточки
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/CatalogCard'}
+  /api/v2/catalog/{id}:
+    get:
+      tags: [catalog]
+      summary: Карточка каталога
+      security: []
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      responses:
+        '200':
+          description: Карточка
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/CatalogCard'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v2/clients:
+    get:
+      tags: [clients]
+      summary: Список клиентов (приёмщик, администратор)
+      parameters: [{$ref: '#/components/parameters/Query'}]
+      responses:
+        '200':
+          description: Клиенты
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Items'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+    post:
+      tags: [clients]
+      summary: Создание клиента и неактивированного аккаунта
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [last_name, first_name, phone]
+              properties:
+                last_name: {type: string}
+                first_name: {type: string}
+                patronymic: {type: string}
+                phone: {type: string}
+                email: {type: string}
+                consent_pd: {type: boolean}
+      responses:
+        '201': {description: Клиент создан}
+        '422': {$ref: '#/components/responses/Validation'}
+  /api/v2/staff:
+    get:
+      tags: [clients]
+      summary: Справочник активных сотрудников (только для сотрудников)
+      responses:
+        '200':
+          description: "Сотрудники: id, ФИО, роли"
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Items'}
+  /api/v2/orders:
+    get:
+      tags: [orders]
+      summary: Список заказов в рамках прав роли
+      parameters:
+        - {name: scope, in: query, schema: {type: string, enum: [active, completed, all]}}
+        - {name: status, in: query, schema: {type: string}}
+      responses:
+        '200':
+          description: Заказы
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items:
+                    type: array
+                    items: {$ref: '#/components/schemas/OrderSummary'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+    post:
+      tags: [orders]
+      summary: Создание заказа приёмщиком или администратором
+      parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [client_id]
+              properties:
+                client_id: {type: string, format: uuid}
+                cutter_id: {type: string, format: uuid}
+                garment_card_id: {type: string, format: uuid}
+                repair_name: {type: string}
+                repair_description: {type: string}
+                services:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      card_id: {type: string, format: uuid}
+                      quantity: {type: number, default: 1}
+                extra_materials:
+                  type: array
+                  items:
+                    type: object
+                    additionalProperties: true
+      responses:
+        '201':
+          description: Заказ создан
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OrderDetail'}
+        '422': {$ref: '#/components/responses/Validation'}
+  /api/v2/orders/{id}:
+    get:
+      tags: [orders]
+      summary: Полная карточка заказа с правами текущей роли
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      responses:
+        '200':
+          description: Заказ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OrderDetail'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /api/v2/orders/{id}/cancel:
+    post:
+      tags: [orders]
+      summary: Отмена заказа до выдачи
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      requestBody:
+        content:
+          application/json:
+            schema: {type: object, properties: {reason: {type: string}}}
+      responses:
+        '200': {description: Заказ отменён}
+  /api/v2/orders/{id}/actions:
+    post:
+      tags: [orders]
+      summary: Производственное действие
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [action]
+              properties:
+                action:
+                  type: string
+                  enum: [measurement, cutting, sewing, rework, fitting, quality_check, ready]
+                comment: {type: string}
+      responses:
+        '200':
+          description: Обновлённый заказ
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/OrderDetail'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /api/v2/orders/{id}/measurements:
+    post:
+      tags: [orders]
+      summary: Сохранение замера или параметров услуги
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                values: {type: object, additionalProperties: true}
+                note: {type: string}
+      responses:
+        '200': {description: Значения сохранены}
+  /api/v2/orders/{id}/notes:
+    post:
+      tags: [orders]
+      summary: Добавление заметки
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [type, text]
+              properties:
+                type: {type: string, enum: [client_wish, tech_spec, fitting_note, internal]}
+                text: {type: string}
+      responses:
+        '200': {description: Заметка добавлена}
+  /api/v2/orders/{id}/payments:
+    post:
+      tags: [orders]
+      summary: Аванс или окончательный платёж
+      parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, amount, method]
+              properties:
+                kind: {type: string, enum: [advance, final]}
+                amount: {type: number}
+                method: {type: string, enum: [cash, card, transfer]}
+                purpose: {type: string}
+      responses:
+        '200': {description: Платёж зарегистрирован}
+        '422': {$ref: '#/components/responses/Validation'}
+  /api/v2/orders/{id}/final-work:
+    patch:
+      tags: [orders]
+      summary: Итоговая стоимость работ
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amount]
+              properties: {amount: {type: number}}
+      responses:
+        '200': {description: Стоимость работ назначена}
+  /api/v2/orders/{id}/issue:
+    post:
+      tags: [orders]
+      summary: Выдача заказа клиенту
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      responses:
+        '200': {description: Заказ выдан}
+  /api/v2/orders/{id}/notify:
+    post:
+      tags: [orders]
+      summary: Ручное уведомление клиента
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [comment], properties: {comment: {type: string}}}
+      responses:
+        '200': {description: Уведомление отправлено}
+  /api/v2/orders/{id}/work-order:
+    get:
+      tags: [orders]
+      summary: PDF заказ-наряда
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      responses:
+        '200':
+          description: PDF
+          content:
+            application/pdf:
+              schema: {type: string, format: binary}
+  /api/v2/slots:
+    get:
+      tags: [appointments]
+      summary: Свободные слоты для записи
+      parameters:
+        - {name: order_id, in: query, required: true, schema: {type: string, format: uuid}}
+        - {name: kind, in: query, required: true, schema: {type: string, enum: [measurement, fitting]}}
+      responses:
+        '200':
+          description: Слоты; клиенту ФИО закройщика не передаются
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Items'}
+  /api/v2/appointments:
+    get:
+      tags: [appointments]
+      summary: Записи в рамках прав роли
+      responses:
+        '200':
+          description: Записи
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Items'}
+    post:
+      tags: [appointments]
+      summary: Запись на замер или примерку
+      parameters: [{$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [order_id, slot_id, kind]
+              properties:
+                order_id: {type: string, format: uuid}
+                slot_id: {type: string, format: uuid}
+                kind: {type: string, enum: [measurement, fitting]}
+      responses:
+        '200': {description: Запись создана}
+  /api/v2/appointments/{id}/cancel:
+    post:
+      tags: [appointments]
+      summary: Отмена записи
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                slot_unavailable: {type: boolean, default: false}
+                reason: {type: string}
+      responses:
+        '200': {description: Запись отменена}
+  /api/v2/appointments/{id}/reschedule:
+    post:
+      tags: [appointments]
+      summary: Перенос записи клиентом или администратором
+      parameters: [{$ref: '#/components/parameters/Id'}, {$ref: '#/components/parameters/IdempotencyKey'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [slot_id], properties: {slot_id: {type: string, format: uuid}}}
+      responses:
+        '200': {description: Запись перенесена}
+  /api/v2/appointments/{id}/no-show:
+    post:
+      tags: [appointments]
+      summary: Фиксация неявки
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      responses:
+        '200': {description: Неявка зафиксирована}
+  /api/v2/appointments/{id}/complete:
+    post:
+      tags: [appointments]
+      summary: Завершение примерки
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      responses:
+        '200': {description: Примерка завершена}
+  /api/v2/materials:
+    get:
+      tags: [materials]
+      summary: Складские материалы и остатки
+      responses:
+        '200':
+          description: Материалы
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Items'}
+  /api/v2/materials/journal:
+    get:
+      tags: [materials]
+      summary: Журнал складских движений
+      responses:
+        '200':
+          description: Движения
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Items'}
+  /api/v2/materials/{id}/add:
+    post:
+      tags: [materials]
+      summary: Приход материала
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [quantity, basis]
+              properties:
+                quantity: {type: number}
+                basis: {type: string}
+      responses:
+        '200': {description: Остаток увеличен}
+  /api/v2/materials/{id}/adjust:
+    post:
+      tags: [materials]
+      summary: Корректировка остатка
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [delta, basis]
+              properties:
+                delta: {type: number}
+                basis: {type: string}
+      responses:
+        '200': {description: Остаток изменён}
+  /api/v2/purchase-requests:
+    get:
+      tags: [materials]
+      summary: Заявки на закупку
+      responses:
+        '200':
+          description: Заявки
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Items'}
+    post:
+      tags: [materials]
+      summary: Заявка на закупку по позиции заказа
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [order_material_id, quantity]
+              properties:
+                order_material_id: {type: string, format: uuid}
+                quantity: {type: number}
+                supplier: {type: string}
+                note: {type: string}
+      responses:
+        '201': {description: Заявка создана}
+  /api/v2/purchase-requests/new:
+    post:
+      tags: [materials]
+      summary: Заявка на новый материал
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [order_id, name, unit, quantity]
+              properties:
+                order_id: {type: string, format: uuid}
+                name: {type: string}
+                unit: {type: string}
+                quantity: {type: number}
+                supplier: {type: string}
+      responses:
+        '201': {description: Заявка создана}
+  /api/v2/purchase-requests/{id}/price:
+    post:
+      tags: [materials]
+      summary: Назначение цены кладовщиком
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [price], properties: {price: {type: number}, supplier: {type: string}, note: {type: string}}}
+      responses:
+        '200': {description: Цена назначена}
+  /api/v2/purchase-requests/{id}/receive:
+    post:
+      tags: [materials]
+      summary: Приём материала на склад
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      responses:
+        '200': {description: Материал принят}
+  /api/v2/purchase-requests/{id}/cancel:
+    post:
+      tags: [materials]
+      summary: Отмена закупки
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      responses:
+        '200': {description: Закупка отменена}
+  /api/v2/issue-requests:
+    get:
+      tags: [materials]
+      summary: Заявки на выдачу материалов
+      responses:
+        '200':
+          description: Заявки; кладовщику не передаются клиент и изделие
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Items'}
+    post:
+      tags: [materials]
+      summary: Создание заявки на выдачу
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [order_id, order_material_id, quantity, employee_id]
+              properties:
+                order_id: {type: string, format: uuid}
+                order_material_id: {type: string, format: uuid}
+                quantity: {type: number}
+                employee_id: {type: string, format: uuid}
+      responses:
+        '201': {description: Заявка создана}
+  /api/v2/issue-requests/{id}/issue:
+    post:
+      tags: [materials]
+      summary: Выдача материала по заявке
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      responses:
+        '200': {description: Материал выдан}
+  /api/v2/notifications:
+    get:
+      tags: [notifications]
+      summary: Уведомления текущего аккаунта
+      responses:
+        '200':
+          description: Уведомления и unread
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  unread: {type: integer}
+                  items:
+                    type: array
+                    items: {type: object, additionalProperties: true}
+  /api/v2/notifications/{id}/read:
+    post:
+      tags: [notifications]
+      summary: Отметить уведомление прочитанным
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      responses:
+        '200': {description: Отмечено}
+  /api/v2/notifications/read-all:
+    post:
+      tags: [notifications]
+      summary: Отметить все уведомления прочитанными
+      responses:
+        '200': {description: Отмечено}
+  /api/v2/dashboard:
+    get:
+      tags: [reports]
+      summary: Сводка дашборда роли
+      responses:
+        '200':
+          description: Счётчики и данные роли
+          content:
+            application/json:
+              schema: {type: object, additionalProperties: true}
+  /api/v2/reports/summary:
+    get:
+      tags: [reports]
+      summary: Сводный отчёт за период (администратор)
+      parameters:
+        - {name: from, in: query, schema: {type: string, format: date}}
+        - {name: to, in: query, schema: {type: string, format: date}}
+      responses:
+        '200': {description: Отчёт}
+  /api/v2/reports/orders.csv:
+    get:
+      tags: [reports]
+      summary: CSV заказов за период (администратор)
+      parameters:
+        - {name: from, in: query, schema: {type: string, format: date}}
+        - {name: to, in: query, schema: {type: string, format: date}}
+      responses:
+        '200':
+          description: CSV
+          content:
+            text/csv:
+              schema: {type: string, format: binary}
+  /api/v2/admin/employees:
+    get:
+      tags: [admin]
+      summary: Сотрудники и аккаунты
+      responses:
+        '200': {description: Сотрудники}
+    post:
+      tags: [admin]
+      summary: Создание сотрудника и аккаунта
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [last_name, first_name, phone, login, password, role]
+              properties:
+                last_name: {type: string}
+                first_name: {type: string}
+                patronymic: {type: string}
+                phone: {type: string}
+                email: {type: string}
+                login: {type: string}
+                password: {type: string, minLength: 8}
+                role: {type: string, enum: [receiver, cutter, seamstress, storekeeper, admin]}
+      responses:
+        '201': {description: Сотрудник создан}
+  /api/v2/admin/cards:
+    get:
+      tags: [admin]
+      summary: Карточки изделий и услуг
+      responses:
+        '200': {description: Карточки}
+    post:
+      tags: [admin]
+      summary: Создание карточки
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code, kind, name]
+              properties:
+                code: {type: string}
+                kind: {type: string, enum: [garment, service]}
+                name: {type: string}
+                category: {type: string}
+                description: {type: string}
+                approx_work_price: {type: number}
+                duration_days: {type: integer}
+                requires_measurement: {type: boolean}
+                active: {type: boolean}
+                fields: {type: array, items: {type: object, additionalProperties: true}}
+                norms: {type: array, items: {type: object, additionalProperties: true}}
+      responses:
+        '201': {description: Карточка создана}
+  /api/v2/admin/cards/{id}:
+    put:
+      tags: [admin]
+      summary: Изменение карточки, полей и норм
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: true}
+      responses:
+        '200': {description: Карточка изменена}
+  /api/v2/admin/schedules:
+    get:
+      tags: [admin]
+      summary: Графики работы закройщиков
+      responses:
+        '200': {description: Графики}
+    post:
+      tags: [admin]
+      summary: Создание графика
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [employee_id, weekday, start_time, end_time, valid_from]
+              properties:
+                employee_id: {type: string, format: uuid}
+                weekday: {type: integer, minimum: 1, maximum: 7}
+                start_time: {type: string, examples: ["09:00"]}
+                end_time: {type: string, examples: ["18:00"]}
+                slot_minutes: {type: integer, default: 60}
+                valid_from: {type: string, format: date}
+                valid_to: {type: string, format: date}
+      responses:
+        '201': {description: График создан; id}
+  /api/v2/admin/schedules/{id}/generate:
+    post:
+      tags: [admin]
+      summary: Генерация слотов на период
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [from, to], properties: {from: {type: string, format: date}, to: {type: string, format: date}}}
+      responses:
+        '200': {description: created — число слотов}
+  /api/v2/admin/notification-templates:
+    get:
+      tags: [admin]
+      summary: Шаблоны уведомлений
+      responses:
+        '200': {description: Шаблоны}
+  /api/v2/admin/notification-templates/{id}:
+    patch:
+      tags: [admin]
+      summary: Изменение шаблона уведомления
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: true}
+      responses:
+        '200': {description: Шаблон изменён}
