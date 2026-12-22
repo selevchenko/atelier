@@ -50,7 +50,7 @@ createdb atelier_v2
 cd "$ROOT/db"
 for f in 00_init.sql 01_schema.sql 02_helpers.sql 03_orders.sql \
          04_materials.sql 05_appointments.sql 06_triggers_roles.sql 07_seed.sql \
-         08_audit.sql 09_admin.sql; do
+         08_audit.sql 09_admin.sql 10_role_notifications.sql; do
   echo "apply db/$f"
   psql -v ON_ERROR_STOP=1 -q -d atelier_v2 -f "$f"
 done

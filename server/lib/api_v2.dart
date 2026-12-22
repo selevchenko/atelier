@@ -1858,6 +1858,15 @@ class ApiV2 {
         sql('SELECT atelier.fn_no_show(@id:uuid)'),
         parameters: {'id': id},
       );
+      await _notifyClient(
+        s,
+        info.orderId,
+        'no_show',
+        vars: {
+          'kind': _appointmentKindLabels[info.kind] ?? info.kind,
+        },
+        actionType: 'book',
+      );
       return jsonResponse(await _loadOrderDetail(s, user, info.orderId));
     });
   }
@@ -4064,7 +4073,8 @@ class ApiV2 {
           FROM atelier.account a
           JOIN atelier.account_role ar ON ar.account_id = a.id
           JOIN atelier.role r ON r.id = ar.role_id
-         WHERE r.code = @role:text AND a.active
+         WHERE r.code = @role:text
+           AND atelier.fn_account_usable(a.id)
       '''),
       parameters: {'role': roleCode},
     );
@@ -4287,6 +4297,44 @@ class ApiV2 {
     final o = base.first.toColumnMap();
     if (user.isClient && o['client_id'] != user.clientId) {
       throw V2Exception(404, 'Заказ не найден');
+    }
+
+    final isCutter = user.roles.contains(_roleCutter);
+    final isSeamstress = user.roles.contains(_roleSeamstress);
+    if (!user.isClient &&
+        !user.isAdmin &&
+        !user.roles.contains(_roleReceiver)) {
+      final scopeParts = <String>[];
+      if (isCutter) {
+        scopeParts.add('''
+            (o.cutter_id = @emp:uuid
+             OR (o.cutter_id IS NULL AND o.status NOT IN
+                 ('created', 'awaiting_payment', 'awaiting_materials', 'cancelled'))
+             OR EXISTS (SELECT 1 FROM atelier.order_status_history h
+                         WHERE h.order_id = o.id AND h.employee_id = @emp:uuid)
+             OR EXISTS (SELECT 1 FROM atelier.appointment a
+                         WHERE a.order_id = o.id AND a.cutter_id = @emp:uuid))''');
+      }
+      if (isSeamstress) {
+        scopeParts.add('''
+            (o.status IN ('in_progress', 'quality_check')
+             OR EXISTS (SELECT 1 FROM atelier.order_status_history h
+                         WHERE h.order_id = o.id AND h.employee_id = @emp:uuid))''');
+      }
+      if (scopeParts.isEmpty) {
+        throw V2Exception(403, 'Недостаточно прав для просмотра заказа');
+      }
+      final scoped = await s.execute(
+        sql('''SELECT EXISTS (
+                      SELECT 1 FROM atelier.customer_order o
+                       WHERE o.id = @id:uuid
+                         AND (${scopeParts.join(' OR ')})
+                  )'''),
+        parameters: {'id': orderId, 'emp': user.employeeId},
+      );
+      if (scoped.first[0] != true) {
+        throw V2Exception(403, 'Нет доступа к заказу');
+      }
     }
 
     final paidRows = await s.execute(
@@ -4628,6 +4676,15 @@ class ApiV2 {
         .any((a) => a['status'] == 'booked' && a['kind'] == 'fitting');
     final hasCompletedFitting = appointmentJson
         .any((a) => a['status'] == 'completed' && a['kind'] == 'fitting');
+    final hasMyBooked = appointmentJson.any(
+        (a) => a['status'] == 'booked' && a['cutter_id'] == user.employeeId);
+    final hasMyBookedFitting = appointmentJson.any((a) =>
+        a['status'] == 'booked' &&
+        a['kind'] == 'fitting' &&
+        a['cutter_id'] == user.employeeId);
+    final cutterCanAct = !isCutter ||
+        o['cutter_id'] == null ||
+        o['cutter_id'] == user.employeeId;
 
     final canCancel = !isTerminal &&
         ((user.isClient && o['client_id'] == user.clientId) ||
@@ -4649,7 +4706,7 @@ class ApiV2 {
         paidTotal >= finalTotal;
     final canMeasure = requiresMeasurement &&
         status == 'awaiting_measurement' &&
-        (user.isAdmin || user.roles.contains(_roleCutter)) &&
+        (user.isAdmin || (isCutter && cutterCanAct)) &&
         hasBookedMeasurement;
     final canSaveParameters = !requiresMeasurement &&
         !isTerminal &&
@@ -4658,24 +4715,22 @@ class ApiV2 {
             user.roles.contains(_roleCutter) ||
             user.roles.contains(_roleSeamstress));
     final canAction = !isTerminal &&
-        (user.isAdmin ||
-            user.roles.contains(_roleCutter) ||
-            user.roles.contains(_roleSeamstress)) &&
+        (user.isAdmin || isCutter || isSeamstress) &&
+        cutterCanAct &&
         ['in_progress', 'quality_check', 'awaiting_fitting'].contains(status) &&
         (status != 'awaiting_fitting' || hasCompletedFitting);
     final canCompleteFitting = !isTerminal &&
         status == 'awaiting_fitting' &&
         hasBookedFitting &&
-        (user.isAdmin || user.roles.contains(_roleCutter));
-    final canNoShow = hasBooked &&
-        (user.isAdmin ||
-            user.roles.contains(_roleReceiver) ||
-            user.roles.contains(_roleCutter));
-    final canCancelAppointment = hasBooked &&
-        (user.isClient ||
+        (user.isAdmin || (isCutter && hasMyBookedFitting));
+    final canNoShow = (user.isAdmin || user.roles.contains(_roleReceiver))
+        ? hasBooked
+        : (isCutter && hasMyBooked);
+    final canCancelAppointment = (user.isClient ||
             user.isAdmin ||
-            user.roles.contains(_roleReceiver) ||
-            user.roles.contains(_roleCutter));
+            user.roles.contains(_roleReceiver))
+        ? hasBooked
+        : (isCutter && hasMyBooked);
     final canBookMeasurement = (user.isClient ||
             user.isAdmin ||
             user.roles.contains(_roleReceiver)) &&

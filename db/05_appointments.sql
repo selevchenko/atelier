@@ -240,6 +240,12 @@ BEGIN
     ELSIF fn_account_has_role('receiver')
           OR fn_account_has_role('cutter')
           OR fn_account_has_role('admin') THEN
+        IF fn_account_has_role('cutter')
+           AND NOT fn_account_has_role('admin')
+           AND v_appointment.cutter_id <> fn_current_employee_id() THEN
+            RAISE EXCEPTION 'Чужую запись отменяет приёмщик или администратор'
+                USING ERRCODE = '42501';
+        END IF;
         v_slot_status := CASE WHEN p_slot_unavailable
                               THEN 'unavailable'::slot_status
                               ELSE 'free'::slot_status END;
@@ -340,6 +346,12 @@ BEGIN
     END IF;
     IF v_appointment.status <> 'booked' THEN
         RAISE EXCEPTION 'Запись уже не активна' USING ERRCODE = 'P0001';
+    END IF;
+    IF fn_account_has_role('cutter')
+       AND NOT fn_account_has_role('admin')
+       AND v_appointment.cutter_id <> v_emp THEN
+        RAISE EXCEPTION 'Чужую неявку отмечает приёмщик или администратор'
+            USING ERRCODE = '42501';
     END IF;
 
     SELECT * INTO v_order
