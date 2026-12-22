@@ -1,7 +1,7 @@
 #!/bin/bash
 # Запуск демонстрационного стенда «Ателье» версии 2.0:
 # PostgreSQL + API v2 (8084) + веб-сборка (8082).
-# Внимание: база atelier_v2 пересоздаётся из скриптов db/v2/.
+# Внимание: база atelier_v2 пересоздаётся из скриптов db/.
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT"
@@ -50,8 +50,8 @@ createdb atelier_v2
 cd "$ROOT/db"
 for f in 00_init.sql 01_schema.sql 02_helpers.sql 03_orders.sql \
          04_materials.sql 05_appointments.sql 06_triggers_roles.sql 07_seed.sql; do
-  echo "apply db/v2/$f"
-  psql -v ON_ERROR_STOP=1 -q -d atelier_v2 -f "v2/$f"
+  echo "apply db/$f"
+  psql -v ON_ERROR_STOP=1 -q -d atelier_v2 -f "$f"
 done
 
 # API v2.
