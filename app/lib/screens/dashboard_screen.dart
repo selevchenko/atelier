@@ -71,7 +71,7 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
           const SizedBox(height: 4),
           Text(
             '${d['role_label'] ?? roleLabels[role] ?? ''} · сегодня '
-            '${fmtDate(DateTime.now())}',
+            '${fmtDate(mskNow())}',
             style: TextStyle(
                 fontFamily: 'GolosText', fontSize: 13, color: p.muted),
           ),

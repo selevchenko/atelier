@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 double asDouble(dynamic v, [double fallback = 0]) {
   if (v is num) return v.toDouble();
   if (v == null) return fallback;
@@ -23,22 +25,40 @@ DateTime? asDate(dynamic v) {
   return DateTime.tryParse(v.toString());
 }
 
+/// Переводит момент времени в московское время (UTC+3).
+DateTime toMsk(DateTime d) => d.toUtc().add(const Duration(hours: 3));
+
+/// Форматирует календарную дату (без пересчёта часового пояса).
 String fmtDate(DateTime? d) {
   if (d == null) return '—';
-  final l = d.toLocal();
-  return '${l.day.toString().padLeft(2, '0')}.${l.month.toString().padLeft(2, '0')}.${l.year}';
+  return '${d.day.toString().padLeft(2, '0')}.${d.month.toString().padLeft(2, '0')}.${d.year}';
 }
 
-String fmtDateIso(dynamic iso) => fmtDate(asDate(iso));
+String fmtDateIso(dynamic iso) {
+  final value = iso?.toString() ?? '';
+  if (RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(value)) {
+    final parts = value.split('-');
+    return '${parts[2]}.${parts[1]}.${parts[0]}';
+  }
+  final d = asDate(iso);
+  return fmtDate(d == null ? null : toMsk(d));
+}
 
 String fmtDateTime(DateTime? d) {
   if (d == null) return '—';
-  final l = d.toLocal();
+  final l = toMsk(d);
   return '${l.day.toString().padLeft(2, '0')}.${l.month.toString().padLeft(2, '0')}.${l.year} '
       '${l.hour.toString().padLeft(2, '0')}:${l.minute.toString().padLeft(2, '0')}';
 }
 
 String fmtDateTimeIso(dynamic iso) => fmtDateTime(asDate(iso));
+
+/// Текущее время в Москве (UTC+3) независимо от часового пояса устройства.
+DateTime mskNow() => toMsk(DateTime.now());
+
+String dateIso(DateTime d) =>
+    '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-'
+    '${d.day.toString().padLeft(2, '0')}';
 
 String money(dynamic v) {
   final n = asDouble(v);
@@ -103,6 +123,46 @@ const roleLabels = {
   'seamstress': 'Швея',
   'storekeeper': 'Кладовщик',
   'admin': 'Администратор',
+};
+
+const auditEntityLabels = {
+  'role': 'Роль',
+  'client': 'Клиент',
+  'employee': 'Сотрудник',
+  'account': 'Учётная запись',
+  'account_role': 'Роль сотрудника',
+  'material': 'Материал',
+  'card': 'Карточка',
+  'card_measurement_field': 'Поле замера',
+  'card_material_norm': 'Норма материала',
+  'customer_order': 'Заказ',
+  'order_garment': 'Изделие заказа',
+  'order_service': 'Услуга заказа',
+  'order_material': 'Материал заказа',
+  'order_measurement': 'Замер заказа',
+  'order_measurement_field': 'Поле замера заказа',
+  'order_note': 'Заметка заказа',
+  'order_status_history': 'История статуса',
+  'payment': 'Платёж',
+  'purchase_request': 'Закупка',
+  'issue_request': 'Заявка на выдачу',
+  'stock_movement': 'Движение склада',
+  'work_schedule': 'График',
+  'appointment_slot': 'Слот записи',
+  'appointment': 'Запись',
+  'notification_template': 'Шаблон уведомления',
+  'notification': 'Уведомление',
+  'auth': 'Вход в систему',
+};
+
+const auditActionLabels = {
+  'insert': 'создание',
+  'update': 'изменение',
+  'delete': 'удаление',
+  'login': 'вход',
+  'logout': 'выход',
+  'client.activation': 'активация аккаунта',
+  'password.reset': 'сброс пароля',
 };
 
 const paymentKindLabels = {
@@ -257,4 +317,33 @@ class AuthState {
         loading: loading ?? this.loading,
         error: clearError ? null : (error ?? this.error),
       );
+}
+
+
+String auditValueText(dynamic value) {
+  if (value == null) return '—';
+  if (value is bool) return value ? 'да' : 'нет';
+  if (value is Map || value is List) return jsonEncode(value);
+  return value.toString();
+}
+
+List<Map<String, dynamic>> auditDiffRows(dynamic details) {
+  if (details is! Map) return const [];
+  final oldRaw = details['old'];
+  final newRaw = details['new'];
+  final old = oldRaw is Map
+      ? Map<String, dynamic>.from(oldRaw)
+      : <String, dynamic>{};
+  final after = newRaw is Map
+      ? Map<String, dynamic>.from(newRaw)
+      : <String, dynamic>{};
+  final keys = <String>{...old.keys, ...after.keys}.toList()..sort();
+  final rows = <Map<String, dynamic>>[];
+  for (final key in keys) {
+    final before = old[key];
+    final now = after[key];
+    if (before == now) continue;
+    rows.add({'field': key, 'old': before, 'new': now});
+  }
+  return rows;
 }

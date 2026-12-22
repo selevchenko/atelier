@@ -23,7 +23,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
   @override
   void initState() {
     super.initState();
-    final now = DateTime.now();
+    final now = mskNow();
     _range = DateTimeRange(
       start: DateTime(now.year, now.month, 1),
       end: now,
@@ -56,7 +56,7 @@ class _ReportsScreenState extends ConsumerState<ReportsScreen> {
   }
 
   Future<void> _pickRange() async {
-    final now = DateTime.now();
+    final now = mskNow();
     final picked = await showDateRangePicker(
       context: context,
       firstDate: DateTime(now.year - 1),

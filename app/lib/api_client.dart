@@ -427,9 +427,14 @@ class ApiClient {
           body: {'quantity': quantity, 'basis': basis});
 
   Future<Map<String, dynamic>> stockAdjust(
-          String id, double delta, String basis) =>
-      postMap('/api/v2/materials/$id/adjust',
-          body: {'delta': delta, 'basis': basis});
+          String id, double delta, String basis,
+          {bool force = false, String? reason}) =>
+      postMap('/api/v2/materials/$id/adjust', body: {
+        'delta': delta,
+        'basis': basis,
+        if (force) 'force': true,
+        if (reason != null) 'reason': reason,
+      });
 
   Future<List<Map<String, dynamic>>> getPurchaseRequests({String? status}) {
     return getItems('/api/v2/purchase-requests',
@@ -476,8 +481,12 @@ class ApiClient {
       postMap('/api/v2/issue-requests',
           body: body, idempotencyKey: idempotencyKey);
 
-  Future<Map<String, dynamic>> processIssueRequest(String id) =>
-      postMap('/api/v2/issue-requests/$id/issue');
+  Future<Map<String, dynamic>> processIssueRequest(String id,
+          {bool force = false, String? reason}) =>
+      postMap('/api/v2/issue-requests/$id/issue', body: {
+        if (force) 'force': true,
+        if (reason != null) 'reason': reason,
+      });
 
   // ------------------------------------------------------------- dashboard
   Future<Map<String, dynamic>> getDashboard() => getMap('/api/v2/dashboard');
@@ -488,6 +497,37 @@ class ApiClient {
 
   Future<Map<String, dynamic>> createEmployee(Map<String, dynamic> body) =>
       postMap('/api/v2/admin/employees', body: body);
+
+  Future<Map<String, dynamic>> updateEmployee(
+          String id, Map<String, dynamic> body) =>
+      patchMap('/api/v2/admin/employees/$id', body: body);
+
+  Future<Map<String, dynamic>> getAdminAudit({Map<String, String>? query}) =>
+      getMap('/api/v2/admin/audit', query: query);
+
+  Future<List<Map<String, dynamic>>> getRoles() =>
+      getItems('/api/v2/admin/roles');
+
+  Future<Map<String, dynamic>> updateRole(String code, String name) =>
+      patchMap('/api/v2/admin/roles/$code', body: {'name': name});
+
+  Future<List<Map<String, dynamic>>> getAdminMaterials() =>
+      getItems('/api/v2/admin/materials');
+
+  Future<Map<String, dynamic>> createMaterial(Map<String, dynamic> body) =>
+      postMap('/api/v2/admin/materials', body: body);
+
+  Future<Map<String, dynamic>> updateMaterial(
+          String id, Map<String, dynamic> body) =>
+      patchMap('/api/v2/admin/materials/$id', body: body);
+
+  Future<Map<String, dynamic>> forceOrder(
+          String id, Map<String, dynamic> body) =>
+      postMap('/api/v2/admin/orders/$id/force', body: body);
+
+  Future<Map<String, dynamic>> forceFinal(
+          String id, Map<String, dynamic> body) =>
+      postMap('/api/v2/admin/orders/$id/force-final', body: body);
 
   Future<List<Map<String, dynamic>>> getAdminCards() =>
       getItems('/api/v2/admin/cards');

@@ -59,7 +59,7 @@ class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
     if (_loading) return const LoadingView(label: 'Загрузка записей…');
     if (_error != null) return ErrorState(_error!, onRetry: _load);
     final all = _items ?? const <Map<String, dynamic>>[];
-    final now = DateTime.now();
+    final now = mskNow();
     final items = all.where((a) {
       final starts = asDate(a['starts_at']);
       if (_filter == 'upcoming') {

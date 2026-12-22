@@ -246,8 +246,9 @@ class AppDrawer extends ConsumerWidget {
                   const ClientsScreen()),
               _item(context, Icons.shopping_cart_outlined, 'Закупки',
                   const PurchaseRequestsScreen()),
-              _item(context, Icons.outbox_outlined, 'Выдача',
-                  const IssueRequestsScreen()),
+              if (isAdmin)
+                _item(context, Icons.outbox_outlined, 'Выдача',
+                    const IssueRequestsScreen()),
             ],
             if (isAdmin) ...[
               const Divider(height: 20),
@@ -265,10 +266,14 @@ class AppDrawer extends ConsumerWidget {
                   const EmployeesScreen()),
               _item(context, Icons.style_outlined, 'Карточки',
                   const AdminCardsScreen()),
+              _item(context, Icons.inventory_2_outlined, 'Материалы',
+                  const AdminMaterialsScreen()),
               _item(context, Icons.calendar_month_outlined, 'Графики',
                   const SchedulesScreen()),
               _item(context, Icons.notifications_active_outlined,
                   'Шаблоны уведомлений', const TemplatesScreen()),
+              _item(context, Icons.fact_check_outlined, 'Аудит',
+                  const AdminAuditScreen()),
             ],
             const Divider(height: 20),
             ListTile(

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 
 import 'models.dart';
@@ -551,4 +553,118 @@ Future<String?> promptText(
 String? formatDateForApi(DateTime? d) {
   if (d == null) return null;
   return '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
+}
+
+
+class AuditEventCard extends StatelessWidget {
+  final Map<String, dynamic> event;
+  const AuditEventCard({super.key, required this.event});
+
+  @override
+  Widget build(BuildContext context) {
+    final p = AppPalette.of(context);
+    final forced = event['forced'] == true;
+    final detail = event['details'];
+    final rows = auditDiffRows(detail);
+    final actor = event['actor_name']?.toString();
+    final role = event['actor_role_code']?.toString();
+    final entity = event['entity']?.toString() ?? '';
+    final action = event['action']?.toString() ?? '';
+    final title =
+        '${auditEntityLabels[entity] ?? entity} · ${auditActionLabels[action] ?? action}';
+    return AppCard(
+      padding: EdgeInsets.zero,
+      borderColor: forced ? p.red.withValues(alpha: 0.45) : null,
+      child: ExpansionTile(
+        tilePadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+        childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+        title: Row(
+          children: [
+            Expanded(
+              child: Text(
+                title,
+                style: TextStyle(
+                    fontFamily: 'GolosText',
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w600,
+                    color: p.ink),
+              ),
+            ),
+            if (forced)
+              Text('ПРИНУДИТЕЛЬНО',
+                  style: TextStyle(
+                      fontFamily: 'GolosText',
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w700,
+                      color: p.red,
+                      letterSpacing: 0.4)),
+          ],
+        ),
+        subtitle: Padding(
+          padding: const EdgeInsets.only(top: 3),
+          child: Text(
+            '${fmtDateTimeIso(event['created_at'])} · ${actor ?? 'Система'}'
+            '${role == null ? '' : ' (${roleLabels[role] ?? role})'}'
+            '${event['order_number'] == null ? '' : ' · заказ ${event['order_number']}'}',
+            style: TextStyle(
+                fontFamily: 'GolosText',
+                fontSize: 11.5,
+                color: p.muted),
+          ),
+        ),
+        children: [
+          if (event['reason'] != null &&
+              event['reason'].toString().isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 6),
+              child: Text('Основание: ${event['reason']}',
+                  style: TextStyle(
+                      fontFamily: 'GolosText',
+                      fontSize: 12,
+                      color: p.ink)),
+            ),
+          if (event['entity_id'] != null) ...[
+            Text('Объект: ${event['entity_id']}',
+                style: TextStyle(
+                    fontFamily: 'GolosText',
+                    fontSize: 11,
+                    color: p.muted)),
+            if (rows.isNotEmpty || detail is Map) const SizedBox(height: 6),
+          ],
+          if (rows.isEmpty && detail is Map && detail.isNotEmpty)
+            Text(jsonEncode(detail),
+                style: TextStyle(
+                    fontFamily: 'GolosText',
+                    fontSize: 11.5,
+                    color: p.muted)),
+          for (final row in rows)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  SizedBox(
+                    width: 132,
+                    child: Text(row['field'].toString(),
+                        style: TextStyle(
+                            fontFamily: 'GolosText',
+                            fontSize: 11.5,
+                            color: p.muted)),
+                  ),
+                  Expanded(
+                    child: Text(
+                      '${auditValueText(row['old'])} → ${auditValueText(row['new'])}',
+                      style: TextStyle(
+                          fontFamily: 'GolosText',
+                          fontSize: 11.5,
+                          color: p.ink),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+        ],
+      ),
+    );
+  }
 }

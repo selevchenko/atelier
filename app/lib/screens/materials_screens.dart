@@ -47,6 +47,110 @@ class _PurchaseRequestsScreenState
     }
   }
 
+  Future<void> _newRequest() async {
+    final orderNumber = TextEditingController();
+    final name = TextEditingController();
+    final unit = TextEditingController(text: 'м');
+    final qty = TextEditingController();
+    final supplier = TextEditingController();
+    final note = TextEditingController();
+    final result = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Новая заявка на закупку'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: orderNumber,
+                decoration: const InputDecoration(
+                    labelText: 'Номер заказа *',
+                    hintText: 'АТ-2026-000001'),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: name,
+                decoration: const InputDecoration(
+                    labelText: 'Новый материал *'),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: unit,
+                decoration:
+                    const InputDecoration(labelText: 'Единица измерения *'),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: qty,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(labelText: 'Количество *'),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: supplier,
+                decoration: const InputDecoration(labelText: 'Поставщик'),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: note,
+                maxLines: 2,
+                decoration: const InputDecoration(labelText: 'Примечание'),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                  'Клиент и изделие по заказу кладовщику не показываются.'),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Отмена')),
+          FilledButton(
+            onPressed: () {
+              final quantity = asDoubleOrNull(qty.text);
+              if (orderNumber.text.trim().isEmpty ||
+                  name.text.trim().isEmpty ||
+                  unit.text.trim().isEmpty ||
+                  quantity == null ||
+                  quantity <= 0) {
+                showMessage(context,
+                    'Заполните номер заказа, материал, единицу и количество',
+                    error: true);
+                return;
+              }
+              Navigator.pop(ctx, {
+                'order_number': orderNumber.text.trim(),
+                'name': name.text.trim(),
+                'unit': unit.text.trim(),
+                'quantity': quantity,
+                'supplier': supplier.text.trim(),
+                'note': note.text.trim(),
+              });
+            },
+            child: const Text('Создать'),
+          ),
+        ],
+      ),
+    );
+    if (result == null || !mounted) return;
+    try {
+      await ref.read(apiProvider).createNewMaterialRequest(result);
+      if (mounted) {
+        showMessage(context, 'Заявка создана');
+        _load();
+      }
+    } catch (e) {
+      if (mounted) {
+        showMessage(context,
+            e is ApiError ? e.message : 'Не удалось создать заявку',
+            error: true);
+      }
+    }
+  }
+
   Future<void> _price(Map<String, dynamic> req) async {
     final price = TextEditingController(
         text: req['unit_price'] == null ? '' : quantityText(req['unit_price']));
@@ -157,7 +261,9 @@ class _PurchaseRequestsScreenState
     if (_loading) return const LoadingView(label: 'Загрузка закупок…');
     if (_error != null) return ErrorState(_error!, onRetry: _load);
     final user = ref.watch(authProvider).user;
-    final canManage = user?.isAdmin == true || user?.hasRole('storekeeper') == true;
+    final isAdmin = user?.isAdmin == true;
+    final canManage = isAdmin || user?.hasRole('storekeeper') == true;
+    final canCreate = canManage;
     final items = _items ?? const <Map<String, dynamic>>[];
     final p = AppPalette.of(context);
     return RefreshIndicator(
@@ -170,6 +276,14 @@ class _PurchaseRequestsScreenState
             'и изделие.',
             style: Theme.of(context).textTheme.bodySmall?.copyWith(color: p.muted),
           ),
+          if (canCreate) ...[
+            const SizedBox(height: 8),
+            SecondaryButton(
+              label: 'Новая заявка по номеру заказа',
+              icon: Icons.add_shopping_cart_rounded,
+              onPressed: _newRequest,
+            ),
+          ],
           const SizedBox(height: 10),
           if (items.isEmpty)
             const Padding(
@@ -302,18 +416,57 @@ class _IssueRequestsScreenState extends ConsumerState<IssueRequestsScreen> {
     }
   }
 
-  Future<void> _issue(Map<String, dynamic> r) async {
-    final ok = await showConfirm(
-      context,
-      title: 'Выдать материал?',
-      message: '${r['material']} · ${quantityText(r['quantity'])} ${r['unit']}.\n'
-          'Заказ ${r['order_number']}, получатель ${r['recipient_name']}.\n'
-          'Выдача выполняется ровно в указанном количестве.',
-      confirmLabel: 'Выдать',
-    );
-    if (!ok || !mounted) return;
+  Future<void> _issue(Map<String, dynamic> r, {bool force = false}) async {
+    String reason = '';
+    if (force) {
+      final reasonCtrl = TextEditingController();
+      final result = await showDialog<String>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Принудительная выдача'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('Будет разрешена выдача сверх резерва и вне '
+                  'обычных ограничений статуса заказа. Действие попадёт в аудит.'),
+              const SizedBox(height: 12),
+              TextField(
+                controller: reasonCtrl,
+                decoration: const InputDecoration(
+                    labelText: 'Основание принудительного действия *'),
+              ),
+            ],
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Отмена')),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, reasonCtrl.text.trim()),
+              child: const Text('Выдать принудительно'),
+            ),
+          ],
+        ),
+      );
+      if (result == null || result.isEmpty || !mounted) return;
+      reason = result;
+    } else {
+      final ok = await showConfirm(
+        context,
+        title: 'Выдать материал?',
+        message: '${r['material']} · ${quantityText(r['quantity'])} ${r['unit']}.\n'
+            'Заказ ${r['order_number']}, получатель ${r['recipient_name']}.\n'
+            'Выдача выполняется ровно в указанном количестве.',
+        confirmLabel: 'Выдать',
+      );
+      if (!ok || !mounted) return;
+    }
     try {
-      await ref.read(apiProvider).processIssueRequest(r['id'].toString());
+      await ref.read(apiProvider).processIssueRequest(
+          r['id'].toString(),
+          force: force,
+          reason: force ? reason : null);
       if (mounted) _load();
     } catch (e) {
       if (mounted) {
@@ -328,7 +481,8 @@ class _IssueRequestsScreenState extends ConsumerState<IssueRequestsScreen> {
     if (_loading) return const LoadingView(label: 'Загрузка заявок…');
     if (_error != null) return ErrorState(_error!, onRetry: _load);
     final user = ref.watch(authProvider).user;
-    final canIssue = user?.isAdmin == true || user?.hasRole('storekeeper') == true;
+    final isAdmin = user?.isAdmin == true;
+    final canIssue = isAdmin || user?.hasRole('storekeeper') == true;
     final items = _items ?? const <Map<String, dynamic>>[];
     final p = AppPalette.of(context);
     return RefreshIndicator(
@@ -391,9 +545,19 @@ class _IssueRequestsScreenState extends ConsumerState<IssueRequestsScreen> {
                       const SizedBox(height: 4),
                       Align(
                         alignment: Alignment.centerRight,
-                        child: TextButton(
-                            onPressed: () => _issue(r),
-                            child: const Text('Выдать')),
+                        child: Wrap(
+                          spacing: 4,
+                          children: [
+                            TextButton(
+                                onPressed: () => _issue(r),
+                                child: const Text('Выдать')),
+                            if (isAdmin)
+                              TextButton(
+                                onPressed: () => _issue(r, force: true),
+                                child: const Text('Принудительно'),
+                              ),
+                          ],
+                        ),
                       ),
                     ],
                   ],
@@ -431,7 +595,10 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
       _error = null;
     });
     try {
-      final items = await ref.read(apiProvider).getMaterials();
+      final user = ref.read(authProvider).user;
+      final items = user?.isAdmin == true
+          ? await ref.read(apiProvider).getAdminMaterials()
+          : await ref.read(apiProvider).getMaterials();
       if (!mounted) return;
       setState(() {
         _items = items;
@@ -449,7 +616,9 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
   Future<void> _movement(Map<String, dynamic> m) async {
     final qty = TextEditingController();
     final basis = TextEditingController();
+    final isAdmin = ref.read(authProvider).user?.isAdmin == true;
     bool add = true;
+    bool force = false;
     final result = await showDialog<Map<String, dynamic>>(
       context: context,
       builder: (ctx) => StatefulBuilder(
@@ -482,6 +651,16 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
                 decoration: const InputDecoration(
                     labelText: 'Основание (обязательно)'),
               ),
+              if (isAdmin && !add)
+                CheckboxListTile(
+                  contentPadding: EdgeInsets.zero,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  title: const Text('Разрешить остаток ниже резерва'),
+                  subtitle: const Text(
+                      'Принудительное действие администратора с аудитом'),
+                  value: force,
+                  onChanged: (v) => setLocal(() => force = v ?? false),
+                ),
             ],
           ),
           actions: [
@@ -493,6 +672,7 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
                 'add': add,
                 'quantity': asDoubleOrNull(qty.text),
                 'basis': basis.text.trim(),
+                'force': force,
               }),
               child: const Text('Выполнить'),
             ),
@@ -511,13 +691,125 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
         await ref.read(apiProvider).stockAdd(
             m['id'].toString(), value.abs(), result['basis'] as String);
       } else {
+        final force = result['force'] == true;
         await ref.read(apiProvider).stockAdjust(
-            m['id'].toString(), value, result['basis'] as String);
+            m['id'].toString(), value, result['basis'] as String,
+            force: force, reason: force ? result['basis'] as String : null);
       }
       if (mounted) _load();
     } catch (e) {
       if (mounted) {
         showMessage(context, e is ApiError ? e.message : 'Не удалось изменить остаток',
+            error: true);
+      }
+    }
+  }
+
+  Future<void> _editMaterial(Map<String, dynamic>? m) async {
+    final sku = TextEditingController(text: m?['sku']?.toString() ?? '');
+    final name = TextEditingController(text: m?['name']?.toString() ?? '');
+    final unit = TextEditingController(text: m?['unit']?.toString() ?? '');
+    final price = TextEditingController(
+        text: m?['price'] == null ? '' : quantityText(m?['price']));
+    var active = m == null ? true : m['active'] == true;
+    final result = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: Text(m == null ? 'Новый материал' : 'Материал'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: sku,
+                  decoration: InputDecoration(
+                      labelText: m == null
+                          ? 'Артикул (можно оставить пустым)'
+                          : 'Артикул *'),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: name,
+                  decoration: const InputDecoration(labelText: 'Наименование *'),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: unit,
+                  decoration:
+                      const InputDecoration(labelText: 'Единица измерения *'),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: price,
+                  keyboardType:
+                      const TextInputType.numberWithOptions(decimal: true),
+                  decoration: const InputDecoration(
+                      labelText: 'Цена за единицу, ₽ (можно не указывать)'),
+                ),
+                const SizedBox(height: 4),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Активен'),
+                  value: active,
+                  onChanged: (v) => setLocal(() => active = v),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Отмена')),
+            FilledButton(
+              onPressed: () {
+                if (name.text.trim().isEmpty || unit.text.trim().isEmpty) {
+                  showMessage(context, 'Укажите наименование и единицу',
+                      error: true);
+                  return;
+                }
+                if (m != null && sku.text.trim().isEmpty) {
+                  showMessage(context, 'Укажите артикул', error: true);
+                  return;
+                }
+                if (price.text.trim().isNotEmpty &&
+                    (asDoubleOrNull(price.text) == null ||
+                        asDoubleOrNull(price.text)! < 0)) {
+                  showMessage(context, 'Некорректная цена', error: true);
+                  return;
+                }
+                Navigator.pop(ctx, {
+                  'sku': sku.text.trim(),
+                  'name': name.text.trim(),
+                  'unit': unit.text.trim(),
+                  'price': price.text.trim().isEmpty
+                      ? null
+                      : asDoubleOrNull(price.text),
+                  'active': active,
+                });
+              },
+              child: const Text('Сохранить'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (result == null || !mounted) return;
+    try {
+      if (m == null) {
+        await ref.read(apiProvider).createMaterial(result);
+      } else {
+        await ref.read(apiProvider).updateMaterial(m['id'].toString(), result);
+      }
+      if (mounted) {
+        showMessage(context, m == null ? 'Материал создан' : 'Материал сохранён');
+        _load();
+      }
+    } catch (e) {
+      if (mounted) {
+        showMessage(
+            context,
+            e is ApiError ? e.message : 'Не удалось сохранить материал',
             error: true);
       }
     }
@@ -587,7 +879,8 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
     if (_loading) return const LoadingView(label: 'Загрузка склада…');
     if (_error != null) return ErrorState(_error!, onRetry: _load);
     final user = ref.watch(authProvider).user;
-    final canManage = user?.isAdmin == true || user?.hasRole('storekeeper') == true;
+    final isAdmin = user?.isAdmin == true;
+    final canManage = isAdmin || user?.hasRole('storekeeper') == true;
     final items = _items ?? const <Map<String, dynamic>>[];
     final p = AppPalette.of(context);
     return RefreshIndicator(
@@ -605,6 +898,16 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
                     onPressed: _journal,
                   ),
                 ),
+                if (isAdmin) ...[
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: SecondaryButton(
+                      label: 'Новый материал',
+                      icon: Icons.add_rounded,
+                      onPressed: () => _editMaterial(null),
+                    ),
+                  ),
+                ],
               ],
             ),
           if (canManage) const SizedBox(height: 10),
@@ -627,6 +930,14 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
                                   fontWeight: FontWeight.w700,
                                   color: p.ink)),
                         ),
+                        if (m['active'] == false)
+                          Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: StatusChip(
+                                status: 'cancelled',
+                                label: 'неактивен',
+                                small: true),
+                          ),
                         Text(m['unit']?.toString() ?? '',
                             style: TextStyle(
                                 fontFamily: 'GolosText',
@@ -646,10 +957,22 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
                     if (canManage)
                       Align(
                         alignment: Alignment.centerRight,
-                        child: TextButton.icon(
-                          onPressed: () => _movement(m),
-                          icon: const Icon(Icons.edit_outlined, size: 16),
-                          label: const Text('Операция'),
+                        child: Wrap(
+                          spacing: 4,
+                          children: [
+                            if (isAdmin)
+                              TextButton.icon(
+                                onPressed: () => _editMaterial(m),
+                                icon: const Icon(Icons.tune_rounded, size: 16),
+                                label: const Text('Изменить'),
+                              ),
+                            TextButton.icon(
+                              onPressed: () => _movement(m),
+                              icon: const Icon(Icons.swap_vert_rounded,
+                                  size: 16),
+                              label: const Text('Операция'),
+                            ),
+                          ],
                         ),
                       ),
                   ],
@@ -659,6 +982,20 @@ class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
           }),
         ],
       ),
+    );
+  }
+}
+
+
+/// Страница раздела «Материалы» для открытия из меню администратора.
+class AdminMaterialsScreen extends StatelessWidget {
+  const AdminMaterialsScreen({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text('Материалы')),
+      body: const MaterialsScreen(),
     );
   }
 }
