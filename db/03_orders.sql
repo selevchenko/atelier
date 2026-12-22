@@ -752,8 +752,6 @@ BEGIN
          p_idempotency_key)
     RETURNING id INTO v_payment_id;
 
-    PERFORM fn_audit('payment.final', 'customer_order', p_order_id::text,
-                     jsonb_build_object('amount', p_amount, 'method', p_method));
     RETURN v_payment_id;
 END;
 $$;
@@ -936,8 +934,6 @@ BEGIN
 
     PERFORM fn_log_status(p_order_id, v_order.status, 'cancelled', NULL,
                           COALESCE(v_role, 'admin'), v_emp, p_reason);
-    PERFORM fn_audit('order.cancel', 'customer_order', p_order_id::text,
-                     jsonb_build_object('reason', p_reason, 'role', v_role));
 END;
 $$;
 

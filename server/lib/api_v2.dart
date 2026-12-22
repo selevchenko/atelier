@@ -119,6 +119,9 @@ class V2User {
   final String? phone;
   final String? email;
   final bool active;
+  final bool employeeActive;
+  final String? blockedUntil;
+  final String? blockReason;
   final DateTime? activatedAt;
   final String? sessionId;
 
@@ -128,6 +131,9 @@ class V2User {
     required this.name,
     required this.roles,
     required this.active,
+    this.employeeActive = true,
+    this.blockedUntil,
+    this.blockReason,
     this.clientId,
     this.employeeId,
     this.phone,
@@ -140,6 +146,7 @@ class V2User {
   bool get isStaff => roles.any(_staffRoles.contains);
   bool get isAdmin => roles.contains(_roleAdmin);
   bool get isActivated => activatedAt != null;
+  bool get isTemporarilyBlocked => employeeId != null && _isBlockedUntil(blockedUntil);
 
   bool hasAnyRole(List<String> codes) => roles.any(codes.contains);
 
@@ -154,6 +161,9 @@ class V2User {
         'email': email,
         'kind': isClient ? 'client' : 'employee',
         'is_admin': isAdmin,
+        if (employeeId != null) 'employee_active': employeeActive,
+        if (blockedUntil != null) 'blocked_until': blockedUntil,
+        if (blockReason != null) 'block_reason': blockReason,
       };
 }
 
@@ -256,6 +266,26 @@ String _intString(Object? value) {
   return n.toStringAsFixed(3).replaceAll('.', ',');
 }
 
+/// Текущая календарная дата в европейской части России (UTC+3).
+String _mskToday() {
+  final msk = DateTime.now().toUtc().add(const Duration(hours: 3));
+  String two(int v) => v.toString().padLeft(2, '0');
+  return '${msk.year.toString().padLeft(4, '0')}-${two(msk.month)}-${two(msk.day)}';
+}
+
+bool _isBlockedUntil(String? blockedUntil) =>
+    blockedUntil != null && blockedUntil.compareTo(_mskToday()) >= 0;
+
+bool _isIsoDate(String value) {
+  if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(value)) return false;
+  final d = DateTime.tryParse(value);
+  if (d == null) return false;
+  String two(int v) => v.toString().padLeft(2, '0');
+  return d.year.toString().padLeft(4, '0') == value.substring(0, 4) &&
+      two(d.month) == value.substring(5, 7) &&
+      two(d.day) == value.substring(8, 10);
+}
+
 class ApiV2 {
   final Db db;
   final String secret;
@@ -317,6 +347,13 @@ class ApiV2 {
             sessionId: claims.sessionId);
         if (user == null || !user.active) {
           throw V2Exception(403, 'Учётная запись заблокирована или не найдена');
+        }
+        if (user.employeeId != null && !user.employeeActive) {
+          throw V2Exception(403, 'Учётная запись сотрудника деактивирована');
+        }
+        if (user.isTemporarilyBlocked) {
+          throw V2Exception(403,
+              'Сотрудник временно заблокирован до ${user.blockedUntil}');
         }
         if (user.isClient && !user.isActivated) {
           throw V2Exception(403, 'Аккаунт не активирован');
@@ -405,6 +442,23 @@ class ApiV2 {
     return r.first[0] as String;
   }
 
+  Future<void> _auditAuth(
+    Session s,
+    String accountId,
+    String action, [
+    Map<String, dynamic>? details,
+  ]) async {
+    await s.execute(
+      sql('''SELECT atelier.fn_audit_auth(@account:uuid, @action:text,
+                                        @details:text::jsonb)'''),
+      parameters: {
+        'account': accountId,
+        'action': action,
+        'details': jsonEncode(details ?? <String, dynamic>{}),
+      },
+    );
+  }
+
   Future<V2User?> _loadUser(Session s, String accountId,
       {String? sessionId}) async {
     final r = await s.execute(
@@ -412,6 +466,9 @@ class ApiV2 {
         SELECT a.id::text AS id, a.login, a.active, a.activated_at,
                a.client_id::text AS client_id,
                a.employee_id::text AS employee_id,
+               COALESCE(e.active, true) AS employee_active,
+               to_char(a.blocked_until, 'YYYY-MM-DD') AS blocked_until,
+               a.block_reason,
                COALESCE(NULLIF(btrim(concat_ws(' ', c.last_name, c.first_name,
                                                 c.patronymic)), ''),
                         NULLIF(btrim(concat_ws(' ', e.last_name, e.first_name,
@@ -451,6 +508,9 @@ class ApiV2 {
       phone: m['phone'] as String?,
       email: m['email'] as String?,
       active: m['active'] as bool,
+      employeeActive: (m['employee_active'] as bool?) ?? true,
+      blockedUntil: m['blocked_until'] as String?,
+      blockReason: m['block_reason'] as String?,
       activatedAt: m['activated_at'] as DateTime?,
       sessionId: sessionId,
     );
@@ -588,10 +648,14 @@ class ApiV2 {
     }
     return _public((s) async {
       var r = await s.execute(
-        sql('''SELECT id::text AS id, password_hash, active, activated_at,
-                      client_id::text AS client_id
-                 FROM atelier.account
-                WHERE login = @login:text'''),
+        sql('''SELECT a.id::text AS id, a.password_hash, a.active, a.activated_at,
+                      a.client_id::text AS client_id,
+                      a.employee_id::text AS employee_id,
+                      COALESCE(e.active, true) AS employee_active,
+                      to_char(a.blocked_until, 'YYYY-MM-DD') AS blocked_until
+                 FROM atelier.account a
+                 LEFT JOIN atelier.employee e ON e.id = a.employee_id
+                WHERE a.login = @login:text'''),
         parameters: {'login': rawLogin},
       );
       var usedLogin = rawLogin;
@@ -599,10 +663,14 @@ class ApiV2 {
         final phone = _phoneNormalize(rawLogin);
         if (phone != rawLogin) {
           r = await s.execute(
-            sql('''SELECT id::text AS id, password_hash, active, activated_at,
-                          client_id::text AS client_id
-                     FROM atelier.account
-                    WHERE login = @login:text'''),
+            sql('''SELECT a.id::text AS id, a.password_hash, a.active,
+                          a.activated_at, a.client_id::text AS client_id,
+                          a.employee_id::text AS employee_id,
+                          COALESCE(e.active, true) AS employee_active,
+                          to_char(a.blocked_until, 'YYYY-MM-DD') AS blocked_until
+                     FROM atelier.account a
+                     LEFT JOIN atelier.employee e ON e.id = a.employee_id
+                    WHERE a.login = @login:text'''),
             parameters: {'login': phone},
           );
           usedLogin = phone;
@@ -628,6 +696,13 @@ class ApiV2 {
       if (!(row['active'] as bool)) {
         throw V2Exception(403, 'Учётная запись заблокирована');
       }
+      if (row['employee_id'] != null && row['employee_active'] == false) {
+        throw V2Exception(403, 'Учётная запись сотрудника деактивирована');
+      }
+      if (_isBlockedUntil(row['blocked_until'] as String?)) {
+        throw V2Exception(403,
+            'Сотрудник временно заблокирован до ${row['blocked_until']}');
+      }
       if (row['client_id'] != null && row['activated_at'] == null) {
         throw V2Exception(403, 'Аккаунт не активирован. Запросите SMS-код');
       }
@@ -635,6 +710,7 @@ class ApiV2 {
       final sessionId = await _createSession(s, accountId);
       final token = _sign(accountId, sessionId);
       final user = await _loadUser(s, accountId, sessionId: sessionId);
+      await _auditAuth(s, accountId, 'login', {'login': usedLogin});
       return jsonResponse({
         'token': token,
         'account': user!.toJson(),
@@ -657,6 +733,7 @@ class ApiV2 {
                 WHERE id = @jti:uuid'''),
         parameters: {'jti': user.sessionId},
       );
+      await _auditAuth(s, user.id, 'logout');
       return jsonResponse({'ok': true});
     });
   }
@@ -714,6 +791,7 @@ class ApiV2 {
       final sessionId = await _createSession(s, accountId);
       final token = _sign(accountId, sessionId);
       final user = await _loadUser(s, accountId, sessionId: sessionId);
+      await _auditAuth(s, accountId, 'client.activation');
       return jsonResponse({'token': token, 'account': user!.toJson()});
     });
   }
@@ -765,6 +843,7 @@ class ApiV2 {
                   AND revoked_at IS NULL'''),
         parameters: {'id': accountId},
       );
+      await _auditAuth(s, accountId, 'password.reset');
       return jsonResponse({'ok': true});
     });
   }
@@ -1560,6 +1639,7 @@ class ApiV2 {
             JOIN atelier.employee e ON e.id = sl.cutter_id
            WHERE sl.status = 'free'
              AND sl.starts_at > now()
+             AND atelier.fn_employee_has_role(sl.cutter_id, 'cutter')
              AND (NULLIF(@cutter:text, '') IS NULL
                   OR sl.cutter_id = @cutter:text::uuid)
            ORDER BY sl.starts_at
@@ -1918,6 +1998,148 @@ class ApiV2 {
     });
   }
 
+  Future<Map<String, dynamic>> _adminMaterialById(
+      Session s, String id) async {
+    final r = await s.execute(
+      sql('''SELECT id::text AS id, sku, name, unit, price, stock_qty,
+                    reserved_qty, (stock_qty - reserved_qty) AS available_qty,
+                    active
+               FROM atelier.material WHERE id = @id:uuid'''),
+      parameters: {'id': id},
+    );
+    if (r.isEmpty) throw V2Exception(404, 'Материал не найден');
+    return _materialJson(r.first.toColumnMap());
+  }
+
+  Future<Response> adminMaterials(Request req) {
+    return _authorized(req, (s, user) async {
+      _requireRoles(user, [_roleAdmin]);
+      final r = await s.execute(sql('''
+        SELECT id::text AS id, sku, name, unit, price, stock_qty,
+               reserved_qty, (stock_qty - reserved_qty) AS available_qty,
+               active
+          FROM atelier.material
+         ORDER BY active DESC, name
+      '''));
+      return jsonResponse({
+        'items': r.map((e) => _materialJson(e.toColumnMap())).toList()
+      });
+    });
+  }
+
+  Future<Response> createMaterial(Request req) {
+    return _authorized(req, (s, user) async {
+      _requireRoles(user, [_roleAdmin]);
+      final body = await _json(req);
+      final name = _trim(body['name']);
+      final unit = _trim(body['unit']);
+      final skuInput = _trim(body['sku']);
+      if (name.isEmpty || unit.isEmpty) {
+        throw V2Exception(422, 'Укажите наименование и единицу измерения');
+      }
+      double? price;
+      if (body.containsKey('price')) {
+        final raw = _trim(body['price']);
+        if (raw.isNotEmpty) {
+          price = _num(body['price']);
+          if (price == null || price < 0) {
+            throw V2Exception(422, 'Некорректная цена материала');
+          }
+        }
+      }
+      final active = body.containsKey('active')
+          ? _boolValue(body['active'])
+          : true;
+      final r = await s.execute(
+        sql('''
+          INSERT INTO atelier.material (sku, name, unit, price, active)
+          VALUES (COALESCE(NULLIF(@sku:text, ''),
+                           'MAT-' || upper(substr(replace(
+                               gen_random_uuid()::text, '-', ''), 1, 8))),
+                  @name:text, @unit:text, @price:numeric, @active:boolean)
+          RETURNING id::text AS id
+        '''),
+        parameters: {
+          'sku': skuInput,
+          'name': name,
+          'unit': unit,
+          'price': price,
+          'active': active,
+        },
+      );
+      return jsonResponse(
+        await _adminMaterialById(s, r.first[0] as String),
+        status: 201,
+      );
+    });
+  }
+
+  Future<Response> updateMaterial(Request req, String id) {
+    return _authorized(req, (s, user) async {
+      _requireRoles(user, [_roleAdmin]);
+      final body = await _json(req);
+      final currentRes = await s.execute(
+        sql('''SELECT sku, name, unit, price, active
+                 FROM atelier.material WHERE id = @id:uuid'''),
+        parameters: {'id': id},
+      );
+      if (currentRes.isEmpty) throw V2Exception(404, 'Материал не найден');
+      final cur = currentRes.first.toColumnMap();
+      var sku = (cur['sku'] as String?) ?? '';
+      var name = (cur['name'] as String?) ?? '';
+      var unit = (cur['unit'] as String?) ?? '';
+      double? price = _num(cur['price']);
+      var active = cur['active'] as bool;
+      if (body.containsKey('sku')) {
+        sku = _trim(body['sku']);
+        if (sku.isEmpty) throw V2Exception(422, 'Не указан артикул');
+      }
+      if (body.containsKey('name')) {
+        name = _trim(body['name']);
+        if (name.isEmpty) throw V2Exception(422, 'Укажите наименование');
+      }
+      if (body.containsKey('unit')) {
+        unit = _trim(body['unit']);
+        if (unit.isEmpty) throw V2Exception(422, 'Укажите единицу измерения');
+      }
+      if (body.containsKey('price')) {
+        final raw = _trim(body['price']);
+        if (raw.isEmpty) {
+          price = null;
+        } else {
+          price = _num(body['price']);
+          if (price == null || price < 0) {
+            throw V2Exception(422, 'Некорректная цена материала');
+          }
+        }
+      }
+      if (body.containsKey('active')) {
+        active = _boolValue(body['active']);
+      }
+      await s.execute(
+        sql('''
+          UPDATE atelier.material
+             SET sku = @sku:text,
+                 name = @name:text,
+                 unit = @unit:text,
+                 price = @price:numeric,
+                 active = @active:boolean,
+                 updated_at = now()
+           WHERE id = @id:uuid
+        '''),
+        parameters: {
+          'sku': sku,
+          'name': name,
+          'unit': unit,
+          'price': price,
+          'active': active,
+          'id': id,
+        },
+      );
+      return jsonResponse(await _adminMaterialById(s, id));
+    });
+  }
+
   Future<Response> materialJournal(Request req) {
     return _authorized(req, (s, user) async {
       _requireRoles(user, [_roleStorekeeper, _roleAdmin]);
@@ -1991,6 +2213,19 @@ class ApiV2 {
       final delta = _num(body['delta'] ?? body['quantity']);
       if (delta == null || delta == 0) {
         throw V2Exception(422, 'Изменение остатка не может быть нулевым');
+      }
+      if (body['force'] == true) {
+        if (!user.isAdmin) {
+          throw V2Exception(403, 'Принудительное изменение доступно администратору');
+        }
+        final reason = _trim(body['reason']);
+        if (reason.isEmpty) {
+          throw V2Exception(422, 'Укажите основание принудительного действия');
+        }
+        await s.execute(
+          sql('SELECT atelier.fn_set_audit_context(@reason:text, true)'),
+          parameters: {'reason': reason},
+        );
       }
       await s.execute(
         sql('''SELECT atelier.fn_stock_adjust(@id:uuid, @delta:numeric,
@@ -2389,6 +2624,20 @@ class ApiV2 {
   Future<Response> processIssueRequest(Request req, String id) {
     return _authorized(req, (s, user) async {
       _requireRoles(user, [_roleStorekeeper, _roleAdmin]);
+      final body = await _json(req);
+      if (body['force'] == true) {
+        if (!user.isAdmin) {
+          throw V2Exception(403, 'Принудительная выдача доступна администратору');
+        }
+        final reason = _trim(body['reason']);
+        if (reason.isEmpty) {
+          throw V2Exception(422, 'Укажите основание принудительного действия');
+        }
+        await s.execute(
+          sql('SELECT atelier.fn_set_audit_context(@reason:text, true)'),
+          parameters: {'reason': reason},
+        );
+      }
       await s.execute(
         sql('SELECT atelier.fn_issue_request(@id:uuid)'),
         parameters: {'id': id},
@@ -2412,7 +2661,9 @@ class ApiV2 {
                     WHERE a.employee_id = e.id AND a.active
                ), '[]'::json)::text AS roles_json
           FROM atelier.employee e
+          JOIN atelier.account a ON a.employee_id = e.id
          WHERE e.active
+           AND atelier.fn_account_usable(a.id)
          ORDER BY e.last_name, e.first_name
       '''));
       return jsonResponse({
@@ -2432,6 +2683,297 @@ class ApiV2 {
     });
   }
 
+  // ------------------------------------------------------------- admin: force
+  Future<Response> forceOrder(Request req, String id) {
+    return _authorized(req, (s, user) async {
+      _requireRoles(user, [_roleAdmin]);
+      final body = await _json(req);
+      final status = _trim(body['status']);
+      final reason = _trim(body['reason']);
+      if (status.isEmpty) throw V2Exception(422, 'Укажите новый статус заказа');
+      if (reason.isEmpty) {
+        throw V2Exception(422, 'Укажите основание принудительного действия');
+      }
+      final curRes = await s.execute(
+        sql('''SELECT current_action::text AS current_action,
+                      responsible_role_code,
+                      responsible_employee_id,
+                      cutter_id
+                 FROM atelier.customer_order WHERE id = @id:uuid'''),
+        parameters: {'id': id},
+      );
+      if (curRes.isEmpty) throw V2Exception(404, 'Заказ не найден');
+      final cur = curRes.first.toColumnMap();
+      final action = body.containsKey('current_action')
+          ? _trim(body['current_action'])
+          : _trim(cur['current_action']);
+      final role = body.containsKey('responsible_role_code')
+          ? _trim(body['responsible_role_code'])
+          : (cur['responsible_role_code'] as String? ?? '');
+      final employee = body.containsKey('responsible_employee_id')
+          ? _trim(body['responsible_employee_id'])
+          : (cur['responsible_employee_id'] as String? ?? '');
+      final cutter = body.containsKey('cutter_id')
+          ? _trim(body['cutter_id'])
+          : (cur['cutter_id'] as String? ?? '');
+      await s.execute(
+        sql('''SELECT atelier.fn_admin_force_order(
+                  @id:uuid, @status:text, @action:text, @role:text,
+                  NULLIF(@employee:text, '')::uuid,
+                  NULLIF(@cutter:text, '')::uuid, @reason:text)'''),
+        parameters: {
+          'id': id,
+          'status': status,
+          'action': action.isEmpty ? 'none' : action,
+          'role': role,
+          'employee': employee,
+          'cutter': cutter,
+          'reason': reason,
+        },
+      );
+      return jsonResponse(await _loadOrderDetail(s, user, id));
+    });
+  }
+
+  Future<Response> forceFinal(Request req, String id) {
+    return _authorized(req, (s, user) async {
+      _requireRoles(user, [_roleAdmin]);
+      final body = await _json(req);
+      final amount = _num(body['amount']);
+      final reason = _trim(body['reason']);
+      if (amount == null) {
+        throw V2Exception(422, 'Укажите окончательную стоимость работ');
+      }
+      if (reason.isEmpty) {
+        throw V2Exception(422, 'Укажите основание принудительного действия');
+      }
+      await s.execute(
+        sql('''SELECT atelier.fn_admin_force_final(
+                  @id:uuid, @amount:numeric, @reason:text)'''),
+        parameters: {'id': id, 'amount': amount, 'reason': reason},
+      );
+      return jsonResponse(await _loadOrderDetail(s, user, id));
+    });
+  }
+
+  // ------------------------------------------------------------- admin: audit
+  Map<String, dynamic> _auditJson(Map<String, dynamic> m) {
+    Object? details = m['details_json'];
+    if (details is String) {
+      try {
+        details = jsonDecode(details);
+      } catch (_) {
+        details = <String, dynamic>{};
+      }
+    }
+    return {
+      'id': m['id'],
+      'created_at': _iso(m['created_at']),
+      'action': m['action'],
+      'entity': m['entity'],
+      'entity_id': m['entity_id'],
+      'order_id': m['order_id'],
+      'order_number': m['order_number'],
+      'actor_role_code': m['actor_role_code'],
+      'actor_name': m['actor_name'],
+      'reason': m['reason'],
+      'forced': m['forced'] == true,
+      'details': details ?? <String, dynamic>{},
+    };
+  }
+
+  Future<Response> adminAudit(Request req) {
+    return _authorized(req, (s, user) async {
+      _requireRoles(user, [_roleAdmin]);
+      final qp = req.url.queryParameters;
+      final where = <String>[];
+      final params = <String, Object?>{};
+      final entity = _trim(qp['entity']);
+      final action = _trim(qp['action']);
+      final actor = _trim(qp['account_id']);
+      final order = _trim(qp['order_id']);
+      final query = _trim(qp['q']);
+      final from = _trim(qp['from']);
+      final to = _trim(qp['to']);
+      if (entity.isNotEmpty) {
+        where.add('al.entity = @entity:text');
+        params['entity'] = entity;
+      }
+      if (action.isNotEmpty) {
+        where.add('al.action = @action:text');
+        params['action'] = action;
+      }
+      if (actor.isNotEmpty) {
+        where.add('al.account_id = @actor:text::uuid');
+        params['actor'] = actor;
+      }
+      if (order.isNotEmpty) {
+        where.add('al.order_id = @order:text::uuid');
+        params['order'] = order;
+      }
+      if (from.isNotEmpty) {
+        if (!_isIsoDate(from)) throw V2Exception(422, 'Некорректная дата начала');
+        where.add(
+            "al.created_at >= (@from:text::date::timestamp AT TIME ZONE 'Europe/Moscow')");
+        params['from'] = from;
+      }
+      if (to.isNotEmpty) {
+        if (!_isIsoDate(to)) throw V2Exception(422, 'Некорректная дата окончания');
+        where.add(
+            "al.created_at < ((@to:text::date + 1)::timestamp AT TIME ZONE 'Europe/Moscow')");
+        params['to'] = to;
+      }
+      if (query.isNotEmpty) {
+        where.add('''(
+            al.entity ILIKE '%' || @q:text || '%'
+            OR al.entity_id ILIKE '%' || @q:text || '%'
+            OR al.action ILIKE '%' || @q:text || '%'
+            OR COALESCE(o.number, '') ILIKE '%' || @q:text || '%'
+            OR COALESCE(c.last_name || ' ' || c.first_name, '') ILIKE '%' || @q:text || '%'
+            OR COALESCE(e.last_name || ' ' || e.first_name, '') ILIKE '%' || @q:text || '%'
+            OR al.details::text ILIKE '%' || @q:text || '%'
+        )''');
+        params['q'] = query;
+      }
+      final limit = (_int(qp['limit']) ?? 100).clamp(1, 500);
+      final offset = (_int(qp['offset']) ?? 0).clamp(0, 1000000);
+      final whereSql = where.isEmpty ? '' : 'WHERE ${where.join(' AND ')}';
+      const fromSql = '''
+        FROM atelier.audit_log al
+        LEFT JOIN atelier.account ac ON ac.id = al.account_id
+        LEFT JOIN atelier.client c ON c.id = ac.client_id
+        LEFT JOIN atelier.employee e ON e.id = ac.employee_id
+        LEFT JOIN atelier.customer_order o ON o.id = al.order_id
+      ''';
+      const selectSql = '''
+        SELECT al.id::text AS id, al.created_at,
+               al.action, al.entity, al.entity_id,
+               al.order_id::text AS order_id,
+               al.actor_role_code, al.reason, al.forced,
+               al.details::text AS details_json,
+               o.number AS order_number,
+               COALESCE(
+                   NULLIF(btrim(concat_ws(' ', c.last_name, c.first_name, c.patronymic)), ''),
+                   NULLIF(btrim(concat_ws(' ', e.last_name, e.first_name, e.patronymic)), ''),
+                   ac.login
+               ) AS actor_name
+      ''';
+      final totalRes = await s.execute(
+        sql('SELECT count(*) $fromSql $whereSql'),
+        parameters: params,
+      );
+      final rows = await s.execute(
+        sql('$selectSql $fromSql $whereSql '
+            'ORDER BY al.id DESC LIMIT @limit:int OFFSET @offset:int'),
+        parameters: {...params, 'limit': limit, 'offset': offset},
+      );
+      return jsonResponse({
+        'items': rows
+            .map((r) => _auditJson(r.toColumnMap()))
+            .toList(),
+        'total': totalRes.first[0] as int,
+        'limit': limit,
+        'offset': offset,
+      });
+    });
+  }
+
+  Future<List<Map<String, dynamic>>> _orderAuditEvents(
+    Session s,
+    V2User user,
+    String orderId, {
+    required bool canViewPayments,
+    required bool canViewPurchase,
+    required bool canViewIssue,
+    required bool canViewAppointments,
+    required bool canViewNotes,
+  }) async {
+    if (user.isClient) return const [];
+    final rows = await s.execute(
+      sql('''
+        SELECT al.id::text AS id, al.created_at, al.action, al.entity,
+               al.entity_id, al.order_id::text AS order_id,
+               al.actor_role_code, al.reason, al.forced,
+               al.details::text AS details_json,
+               o.number AS order_number,
+               COALESCE(
+                   NULLIF(btrim(concat_ws(' ', c.last_name, c.first_name, c.patronymic)), ''),
+                   NULLIF(btrim(concat_ws(' ', e.last_name, e.first_name, e.patronymic)), ''),
+                   ac.login
+               ) AS actor_name
+          FROM atelier.audit_log al
+          LEFT JOIN atelier.account ac ON ac.id = al.account_id
+          LEFT JOIN atelier.client c ON c.id = ac.client_id
+          LEFT JOIN atelier.employee e ON e.id = ac.employee_id
+          LEFT JOIN atelier.customer_order o ON o.id = al.order_id
+         WHERE al.order_id = @id:uuid
+         ORDER BY al.id DESC
+         LIMIT 500
+      '''),
+      parameters: {'id': orderId},
+    );
+    final hidden = <String>{
+      if (!canViewPayments) 'payment',
+      if (!canViewPurchase) 'purchase_request',
+      if (!canViewIssue) ...['issue_request', 'stock_movement'],
+      if (!canViewAppointments) 'appointment',
+      if (!canViewNotes) 'order_note',
+      'notification',
+    };
+    return rows
+        .map((r) => r.toColumnMap())
+        .where((m) => !hidden.contains(m['entity']))
+        .map(_auditJson)
+        .toList();
+  }
+
+  // ------------------------------------------------------------- admin: roles
+  Future<Response> roles(Request req) {
+    return _authorized(req, (s, user) async {
+      _requireRoles(user, [_roleAdmin]);
+      final r = await s.execute(sql('''
+        SELECT r.code, r.name,
+               (SELECT count(*)
+                  FROM atelier.account_role ar
+                  JOIN atelier.account a ON a.id = ar.account_id
+                  JOIN atelier.employee e ON e.id = a.employee_id
+                 WHERE ar.role_id = r.id AND e.active) AS employees
+          FROM atelier.role r
+         ORDER BY CASE WHEN r.code = 'admin' THEN 0 ELSE 1 END, r.code
+      '''));
+      return jsonResponse({
+        'items': r.map((e) {
+          final m = e.toColumnMap();
+          return {
+            'code': m['code'],
+            'name': m['name'],
+            'employees': m['employees'],
+          };
+        }).toList()
+      });
+    });
+  }
+
+  Future<Response> updateRole(Request req, String code) {
+    return _authorized(req, (s, user) async {
+      _requireRoles(user, [_roleAdmin]);
+      final body = await _json(req);
+      final name = _trim(body['name']);
+      if (name.isEmpty || name.length > 100) {
+        throw V2Exception(422, 'Укажите название роли (до 100 символов)');
+      }
+      final r = await s.execute(
+        sql('''UPDATE atelier.role SET name = @name:text
+                WHERE code = @code:text
+            RETURNING code, name'''),
+        parameters: {'name': name, 'code': code},
+      );
+      if (r.isEmpty) throw V2Exception(404, 'Роль не найдена');
+      final m = r.first.toColumnMap();
+      return jsonResponse({'code': m['code'], 'name': m['name']});
+    });
+  }
+
   // ------------------------------------------------------------- admin: staff
   Future<Response> employees(Request req) {
     return _authorized(req, (s, user) async {
@@ -2440,7 +2982,11 @@ class ApiV2 {
         SELECT e.id::text AS id, e.last_name, e.first_name, e.patronymic,
                e.phone, e.email, e.active, e.hired_at,
                a.id::text AS account_id, a.login, a.active AS account_active,
-               a.activated_at,
+               a.activated_at, a.block_reason,
+               to_char(a.blocked_until, 'YYYY-MM-DD') AS blocked_until,
+               (a.blocked_until IS NOT NULL
+                AND a.blocked_until >= (now() AT TIME ZONE 'Europe/Moscow')::date)
+                   AS blocked,
                COALESCE((
                    SELECT json_agg(rr.code ORDER BY rr.code)
                      FROM atelier.account_role ar
@@ -2468,6 +3014,9 @@ class ApiV2 {
             'login': m['login'],
             'account_active': m['account_active'],
             'activated': m['activated_at'] != null,
+            'blocked': m['blocked'] == true,
+            'blocked_until': m['blocked_until'],
+            'block_reason': m['block_reason'],
             'roles': (jsonDecode(m['roles_json'] as String) as List)
                 .map((e) => e.toString())
                 .toList(),
@@ -2546,6 +3095,297 @@ class ApiV2 {
         'login': login,
         'role': role,
       }, status: 201);
+    });
+  }
+
+  Future<Response> updateEmployee(Request req, String id) {
+    return _authorized(req, (s, actor) async {
+      _requireRoles(actor, [_roleAdmin]);
+      final body = await _json(req);
+      final currentRes = await s.execute(
+        sql('''
+          SELECT e.last_name, e.first_name, e.patronymic, e.phone, e.email,
+                 e.active, a.id::text AS account_id,
+                 to_char(a.blocked_until, 'YYYY-MM-DD') AS blocked_until,
+                 a.block_reason,
+                 COALESCE((
+                     SELECT json_agg(rr.code ORDER BY
+                         CASE WHEN rr.code = 'admin' THEN 0 ELSE 1 END, rr.code)
+                       FROM atelier.account_role ar
+                       JOIN atelier.role rr ON rr.id = ar.role_id
+                      WHERE ar.account_id = a.id
+                 ), '[]'::json)::text AS roles_json
+            FROM atelier.employee e
+            JOIN atelier.account a ON a.employee_id = e.id
+           WHERE e.id = @id:uuid
+        '''),
+        parameters: {'id': id},
+      );
+      if (currentRes.isEmpty) throw V2Exception(404, 'Сотрудник не найден');
+      final cur = currentRes.first.toColumnMap();
+      final currentRoles = (jsonDecode(cur['roles_json'] as String) as List)
+          .map((e) => e.toString())
+          .toList();
+
+      String lastName = (cur['last_name'] as String?) ?? '';
+      String firstName = (cur['first_name'] as String?) ?? '';
+      String? patronymic = (cur['patronymic'] as String?)?.trim();
+      String phone = (cur['phone'] as String?) ?? '';
+      String? email = (cur['email'] as String?)?.trim();
+      bool newActive = cur['active'] as bool;
+      String? newBlockedUntil =
+          (cur['blocked_until'] as String?)?.trim().isEmpty == true
+              ? null
+              : (cur['blocked_until'] as String?)?.trim();
+      String? newBlockReason = (cur['block_reason'] as String?)?.trim();
+
+      const allowedRoles = [
+        _roleReceiver,
+        _roleCutter,
+        _roleSeamstress,
+        _roleStorekeeper,
+        _roleAdmin,
+      ];
+
+      String? providedRole;
+      if (body.containsKey('role')) {
+        providedRole = _trim(body['role']);
+        if (!allowedRoles.contains(providedRole)) {
+          throw V2Exception(422, 'Неизвестная роль сотрудника');
+        }
+      }
+      if (body.containsKey('active')) {
+        if (body['active'] is! bool) {
+          throw V2Exception(422, 'Поле active должно быть логическим');
+        }
+        newActive = body['active'] as bool;
+      }
+      if (body.containsKey('last_name')) {
+        lastName = _trim(body['last_name']);
+        if (lastName.isEmpty) {
+          throw V2Exception(422, 'Укажите фамилию');
+        }
+      }
+      if (body.containsKey('first_name')) {
+        firstName = _trim(body['first_name']);
+        if (firstName.isEmpty) {
+          throw V2Exception(422, 'Укажите имя');
+        }
+      }
+      if (body.containsKey('patronymic')) {
+        final v = _trim(body['patronymic']);
+        patronymic = v.isEmpty ? null : v;
+      }
+      if (body.containsKey('phone')) {
+        phone = _phoneNormalize(_trim(body['phone']));
+        if (!RegExp(r'^\+?[0-9][0-9 ()-]{9,19}$').hasMatch(phone)) {
+          throw V2Exception(422, 'Некорректный телефон');
+        }
+      }
+      if (body.containsKey('email')) {
+        final v = _trim(body['email']);
+        if (v.isNotEmpty &&
+            !RegExp(r'^[^@\s]+@[^@\s]+\.[^@\s]+$').hasMatch(v)) {
+          throw V2Exception(422, 'Некорректный email');
+        }
+        email = v.isEmpty ? null : v;
+      }
+      if (body.containsKey('blocked_until')) {
+        final v = _trim(body['blocked_until']);
+        if (v.isEmpty) {
+          newBlockedUntil = null;
+        } else {
+          if (!_isIsoDate(v)) {
+            throw V2Exception(422, 'Некорректная дата окончания блокировки');
+          }
+          if (v.compareTo(_mskToday()) < 0) {
+            throw V2Exception(422, 'Дата окончания блокировки уже прошла');
+          }
+          newBlockedUntil = v;
+        }
+      }
+      if (body.containsKey('block_reason')) {
+        final v = _trim(body['block_reason']);
+        newBlockReason = v.isEmpty ? null : v;
+      }
+      if (!newActive) {
+        newBlockedUntil = null;
+        newBlockReason = null;
+      }
+      if (newBlockedUntil == null) {
+        newBlockReason = null;
+      } else if (newBlockReason == null || newBlockReason.isEmpty) {
+        throw V2Exception(422, 'Укажите причину временной блокировки');
+      }
+
+      final nowBlocked =
+          newBlockedUntil != null && newBlockedUntil.compareTo(_mskToday()) >= 0;
+      final oldIsAdmin = currentRoles.contains(_roleAdmin);
+      final newIsAdmin = providedRole == null
+          ? currentRoles.contains(_roleAdmin)
+          : providedRole == _roleAdmin;
+      final willRemainAdmin = newActive && newIsAdmin && !nowBlocked;
+      if (oldIsAdmin && !willRemainAdmin) {
+        final otherAdmins = await s.execute(
+          sql('''
+            SELECT count(*)
+              FROM atelier.account aa
+             WHERE aa.id <> @account:uuid
+               AND atelier.fn_account_usable(aa.id)
+               AND EXISTS (
+                   SELECT 1
+                     FROM atelier.account_role ar
+                     JOIN atelier.role rr ON rr.id = ar.role_id
+                    WHERE ar.account_id = aa.id AND rr.code = 'admin')
+          '''),
+          parameters: {'account': cur['account_id']},
+        );
+        if ((otherAdmins.first[0] as int) == 0) {
+          throw V2Exception(409,
+              'Нельзя заблокировать, деактивировать или снять роль '
+              'с последнего активного администратора');
+        }
+      }
+
+      final oldIsCutter = currentRoles.contains(_roleCutter);
+      final newIsCutter = providedRole == null
+          ? currentRoles.contains(_roleCutter)
+          : providedRole == _roleCutter;
+      final shouldCancelBookings = oldIsCutter &&
+          (!newIsCutter || !newActive || nowBlocked);
+
+      final auditReason = _trim(body['reason']);
+      final contextReason =
+          auditReason.isNotEmpty ? auditReason : (nowBlocked ? newBlockReason : null);
+      await s.execute(
+        sql('''SELECT atelier.fn_set_audit_context(@reason:text, false)'''),
+        parameters: {'reason': (contextReason ?? '').trim()},
+      );
+
+      if (shouldCancelBookings) {
+        final bookings = await s.execute(
+          sql('''
+            SELECT a.id::text AS id, a.order_id::text AS order_id,
+                   o.number AS order_number, a.kind::text AS kind
+              FROM atelier.appointment a
+              JOIN atelier.customer_order o ON o.id = a.order_id
+             WHERE a.cutter_id = @emp:uuid
+               AND a.status = 'booked'
+             ORDER BY a.created_at
+          '''),
+          parameters: {'emp': id},
+        );
+        for (final booking in bookings) {
+          final b = booking.toColumnMap();
+          await s.execute(
+            sql('''SELECT atelier.fn_cancel_appointment(
+                      @id:uuid, false, NULLIF(@reason:text, ''))'''),
+            parameters: {
+              'id': b['id'],
+              'reason': contextReason ?? '',
+            },
+          );
+          await _notifyClient(
+            s,
+            b['order_id'] as String,
+            'appointment_cancelled',
+            vars: {
+              'kind': _appointmentKindLabels[b['kind']] ?? b['kind'],
+            },
+            actionType: 'book',
+          );
+        }
+        await s.execute(
+          sql('''
+            UPDATE atelier.customer_order o
+               SET cutter_id = NULL,
+                   responsible_role_code = 'client',
+                   responsible_employee_id = NULL,
+                   updated_at = now()
+             WHERE o.cutter_id = @emp:uuid
+               AND o.status IN ('awaiting_measurement', 'awaiting_fitting')
+               AND NOT EXISTS (
+                   SELECT 1 FROM atelier.appointment a
+                    WHERE a.order_id = o.id AND a.status = 'booked')
+          '''),
+          parameters: {'emp': id},
+        );
+      }
+
+      await s.execute(
+        sql('''
+          UPDATE atelier.employee
+             SET last_name = @last:text,
+                 first_name = @first:text,
+                 patronymic = NULLIF(@patronymic:text, ''),
+                 phone = @phone:text,
+                 email = NULLIF(@email:text, ''),
+                 active = @active:boolean
+           WHERE id = @id:uuid
+        '''),
+        parameters: {
+          'last': lastName,
+          'first': firstName,
+          'patronymic': patronymic ?? '',
+          'phone': phone,
+          'email': email ?? '',
+          'active': newActive,
+          'id': id,
+        },
+      );
+      await s.execute(
+        sql('''
+          UPDATE atelier.account
+             SET active = @active:boolean,
+                 blocked_until = NULLIF(@blocked_until:text, '')::date,
+                 block_reason = NULLIF(@block_reason:text, '')
+           WHERE id = @account:uuid
+        '''),
+        parameters: {
+          'active': newActive,
+          'blocked_until': newBlockedUntil ?? '',
+          'block_reason': newBlockReason ?? '',
+          'account': cur['account_id'],
+        },
+      );
+
+      final roleChanged = providedRole != null &&
+          !(currentRoles.length == 1 && currentRoles.first == providedRole);
+      if (roleChanged) {
+        await s.execute(
+          sql('''DELETE FROM atelier.account_role
+                  WHERE account_id = @account:uuid'''),
+          parameters: {'account': cur['account_id']},
+        );
+        await s.execute(
+          sql('''INSERT INTO atelier.account_role (account_id, role_id)
+                 SELECT @account:uuid, id FROM atelier.role
+                  WHERE code = @role:text
+                 ON CONFLICT DO NOTHING'''),
+          parameters: {'account': cur['account_id'], 'role': providedRole},
+        );
+      }
+
+      if (roleChanged || !newActive || nowBlocked) {
+        await s.execute(
+          sql('''UPDATE atelier.session
+                    SET revoked_at = now()
+                  WHERE account_id = @account:uuid
+                    AND revoked_at IS NULL'''),
+          parameters: {'account': cur['account_id']},
+        );
+      }
+
+      return jsonResponse({
+        'ok': true,
+        'id': id,
+        'account_id': cur['account_id'],
+        'active': newActive,
+        'blocked_until': newBlockedUntil,
+        'block_reason': newBlockReason,
+        'role': providedRole ??
+            (currentRoles.isNotEmpty ? currentRoles.first : null),
+      });
     });
   }
 
@@ -3818,6 +4658,17 @@ class ApiV2 {
             user.roles.contains(_roleReceiver) ||
             user.roles.contains(_roleCutter));
 
+    final auditEvents = await _orderAuditEvents(
+      s,
+      user,
+      orderId,
+      canViewPayments: canViewPayments,
+      canViewPurchase: canViewPurchase,
+      canViewIssue: canViewIssue,
+      canViewAppointments: canViewAppointments,
+      canViewNotes: canViewNotes,
+    );
+
     return {
       'id': o['id'],
       'number': o['number'],
@@ -3865,6 +4716,7 @@ class ApiV2 {
       },
       'notes': notes,
       'history': historyJson,
+      'audit_events': auditEvents,
       'payments': payments,
       'appointments': canViewAppointments ? appointmentJson : [],
       'purchase_requests': purchaseRequests,
@@ -3958,8 +4810,14 @@ Handler buildV2Handler(ApiV2 api) {
     ..post('/api/v2/appointments/<id>/no-show', api.noShowAppointment)
     ..post('/api/v2/appointments/<id>/complete', api.completeAppointment)
     ..post('/api/v2/appointments/<id>/reschedule', api.rescheduleAppointment)
+    ..post('/api/v2/admin/orders/<id>/force', api.forceOrder)
+    ..post('/api/v2/admin/orders/<id>/force-final', api.forceFinal)
+    ..get('/api/v2/admin/audit', api.adminAudit)
+    ..get('/api/v2/admin/roles', api.roles)
+    ..patch('/api/v2/admin/roles/<code>', api.updateRole)
     ..get('/api/v2/admin/employees', api.employees)
     ..post('/api/v2/admin/employees', api.createEmployee)
+    ..patch('/api/v2/admin/employees/<id>', api.updateEmployee)
     ..get('/api/v2/admin/cards', api.adminCards)
     ..post('/api/v2/admin/cards', api.createCard)
     ..put('/api/v2/admin/cards/<id>', api.updateCard)
@@ -3973,6 +4831,9 @@ Handler buildV2Handler(ApiV2 api) {
     ..post('/api/v2/admin/schedules', api.createSchedule)
     ..post('/api/v2/admin/schedules/<id>/generate', api.generateSlots)
     ..get('/api/v2/materials', api.materials)
+    ..get('/api/v2/admin/materials', api.adminMaterials)
+    ..post('/api/v2/admin/materials', api.createMaterial)
+    ..patch('/api/v2/admin/materials/<id>', api.updateMaterial)
     ..get('/api/v2/materials/journal', api.materialJournal)
     ..post('/api/v2/materials/<id>/add', api.stockAdd)
     ..post('/api/v2/materials/<id>/adjust', api.stockAdjust)
