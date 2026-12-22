@@ -260,7 +260,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
       }
     }
 
-    final actions = <String>[];
+    final actions = <String>{};
     if (canAction) {
       if (status == 'in_progress') {
         if (user.isAdmin || user.hasRole('cutter')) {

@@ -313,7 +313,7 @@ class ApiClient {
     String? note,
   }) =>
       postMap('/api/v2/orders/$id/measurements',
-          body: {'values': values, if (note != null) 'note': note});
+          body: {'values': values, 'note': note});
 
   Future<Map<String, dynamic>> addNote(String id, String type, String text) =>
       postMap('/api/v2/orders/$id/notes', body: {'type': type, 'text': text});
