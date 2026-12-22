@@ -6,6 +6,16 @@ import 'package:shelf/shelf_io.dart';
 import 'package:server/api_v2.dart';
 import 'package:server/db.dart';
 
+Middleware _requestLog() => (inner) => (req) async {
+      final sw = Stopwatch()..start();
+      final response = await inner(req);
+      // Не пишем query string: там могут быть поисковые запросы с ПДн.
+      print('${DateTime.now().toUtc().toIso8601String()} '
+          '${req.method} ${req.url.path} [${response.statusCode}] '
+          '${sw.elapsedMilliseconds}ms');
+      return response;
+    };
+
 Future<void> main(List<String> args) async {
   final secret = env('ATELIER_JWT_SECRET', null);
   if (secret == null || secret.trim().length < 32) {
@@ -20,11 +30,11 @@ Future<void> main(List<String> args) async {
     host: env('ATELIER_DB_HOST', '127.0.0.1')!,
     port: int.parse(env('ATELIER_DB_PORT', '55432')!),
     database: env('ATELIER_DB_NAME', 'atelier_v2')!,
-    username: env('ATELIER_DB_USER', 'postgres')!,
+    username: env('ATELIER_DB_USER', 'atelier_app')!,
     password: env('ATELIER_DB_PASSWORD', '')!,
   );
 
-  final smsDebug = env('ATELIER_SMS_DEBUG', '1') != '0';
+  final smsDebug = env('ATELIER_SMS_DEBUG', '0') != '0';
   final origins = (env('ATELIER_CORS_ORIGINS',
               'http://127.0.0.1:8081,http://localhost:8081')!)
       .split(',')
@@ -41,7 +51,7 @@ Future<void> main(List<String> args) async {
   );
 
   final handler = const Pipeline()
-      .addMiddleware(logRequests())
+      .addMiddleware(_requestLog())
       .addHandler(buildV2Handler(api));
   final server = await serve(handler, host, port);
   print('Atelier API v2 listening on http://${server.address.host}:${server.port}');

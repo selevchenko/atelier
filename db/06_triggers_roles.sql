@@ -55,8 +55,17 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'atelier_admin') THEN
         CREATE ROLE atelier_admin NOLOGIN;
     END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'atelier_app') THEN
+        CREATE ROLE atelier_app LOGIN;
+    END IF;
 END;
 $$;
+
+-- Сервер подключается ролью atelier_app, не имеющей прямых прав на объекты
+-- схемы, и на время транзакции переключается на atelier_admin.
+ALTER ROLE atelier_admin NOLOGIN;
+ALTER ROLE atelier_app LOGIN NOINHERIT;
+GRANT atelier_admin TO atelier_app;
 
 GRANT USAGE ON SCHEMA atelier TO atelier_admin;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA atelier TO atelier_admin;
