@@ -148,6 +148,8 @@ CREATE TABLE account (
     employee_id    uuid REFERENCES employee (id) ON DELETE RESTRICT,
     active         boolean NOT NULL DEFAULT true,
     activated_at   timestamptz,
+    blocked_until  date,
+    block_reason   text,
     created_at     timestamptz NOT NULL DEFAULT now(),
     updated_at     timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT uq_account_login UNIQUE (login),
@@ -160,13 +162,22 @@ CREATE TABLE account (
     CONSTRAINT chk_account_owner
         CHECK (num_nonnulls(client_id, employee_id) = 1),
     CONSTRAINT chk_account_activated
-        CHECK (activated_at IS NULL OR password_hash IS NOT NULL)
+        CHECK (activated_at IS NULL OR password_hash IS NOT NULL),
+    CONSTRAINT chk_account_block
+        CHECK (
+            (blocked_until IS NULL AND block_reason IS NULL)
+            OR (blocked_until IS NOT NULL AND block_reason IS NOT NULL
+                AND char_length(btrim(block_reason)) > 0)
+        )
 );
 COMMENT ON TABLE account IS
     'Учётная запись клиента или сотрудника. Для клиента login — телефон';
 COMMENT ON COLUMN account.activated_at IS
     'Время активации клиентом; у сотрудника заполняется при создании';
 COMMENT ON COLUMN account.password_hash IS 'bcrypt; у неактивированного клиента может быть NULL';
+COMMENT ON COLUMN account.blocked_until IS
+    'Дата окончания временной блокировки включительно (МСК); NULL — блокировки нет';
+COMMENT ON COLUMN account.block_reason IS 'Причина временной блокировки сотрудника';
 
 CREATE TABLE account_role (
     account_id  uuid NOT NULL REFERENCES account (id) ON DELETE CASCADE,
@@ -223,7 +234,7 @@ CREATE TABLE material (
     CONSTRAINT chk_material_price CHECK (price IS NULL OR price >= 0),
     CONSTRAINT chk_material_stock CHECK (stock_qty >= 0),
     CONSTRAINT chk_material_reserved
-        CHECK (reserved_qty >= 0 AND reserved_qty <= stock_qty)
+        CHECK (reserved_qty >= 0)
 );
 COMMENT ON TABLE material IS 'Материал (ткань, фурнитура, расходник)';
 COMMENT ON COLUMN material.price IS
@@ -316,9 +327,6 @@ CREATE TABLE customer_order (
         final_work_price IS NULL OR final_work_price >= 0),
     CONSTRAINT chk_order_final_total CHECK (
         final_total IS NULL OR final_total >= 0),
-    CONSTRAINT chk_order_final_not_below_advance CHECK (
-        final_total IS NULL OR advance_required IS NULL OR
-        final_total >= advance_required),
     CONSTRAINT chk_order_issued CHECK (
         status <> 'issued' OR issued_at IS NOT NULL),
     CONSTRAINT chk_order_idempotency_key CHECK (
@@ -571,7 +579,8 @@ CREATE TABLE stock_movement (
         (kind = 'adjustment' AND stock_delta <> 0 AND reserved_delta = 0) OR
         (kind = 'reserve' AND stock_delta = 0 AND reserved_delta > 0) OR
         (kind = 'reserve_release' AND stock_delta = 0 AND reserved_delta < 0) OR
-        (kind = 'issue' AND stock_delta < 0 AND reserved_delta < 0 AND stock_delta = reserved_delta)
+        (kind = 'issue' AND stock_delta < 0 AND reserved_delta <= 0
+         AND stock_delta <= reserved_delta)
     ),
     CONSTRAINT chk_stock_basis CHECK (char_length(btrim(basis)) BETWEEN 1 AND 300)
 );
@@ -689,18 +698,30 @@ CREATE INDEX idx_notification_account ON notification (account_id, read_at, crea
 CREATE INDEX idx_notification_order ON notification (order_id);
 
 CREATE TABLE audit_log (
-    id          bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
-    account_id  uuid REFERENCES account (id) ON DELETE SET NULL,
-    action      text NOT NULL,
-    entity      text NOT NULL,
-    entity_id   text,
-    details     jsonb NOT NULL DEFAULT '{}'::jsonb,
-    created_at  timestamptz NOT NULL DEFAULT now(),
+    id              bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    account_id      uuid REFERENCES account (id) ON DELETE SET NULL,
+    actor_role_code text REFERENCES role (code) ON DELETE SET NULL,
+    order_id        uuid REFERENCES customer_order (id) ON DELETE SET NULL,
+    action          text NOT NULL,
+    entity          text NOT NULL,
+    entity_id       text,
+    details         jsonb NOT NULL DEFAULT '{}'::jsonb,
+    reason          text,
+    forced          boolean NOT NULL DEFAULT false,
+    created_at      timestamptz NOT NULL DEFAULT now(),
     CONSTRAINT chk_audit_action CHECK (char_length(btrim(action)) BETWEEN 1 AND 100),
-    CONSTRAINT chk_audit_entity CHECK (char_length(btrim(entity)) BETWEEN 1 AND 100)
+    CONSTRAINT chk_audit_entity CHECK (char_length(btrim(entity)) BETWEEN 1 AND 100),
+    CONSTRAINT chk_audit_reason CHECK (
+        reason IS NULL OR char_length(btrim(reason)) BETWEEN 1 AND 2000)
 );
 COMMENT ON TABLE audit_log IS
-    'Журнал действий; не содержит полных персональных данных';
+    'Полный журнал изменений; доступен только администратору, содержит diff значений';
+COMMENT ON COLUMN audit_log.details IS
+    'Для UPDATE — old/new только изменённых полей; для INSERT/DELETE — полная строка';
+COMMENT ON COLUMN audit_log.reason IS
+    'Основание административного или принудительного действия';
+COMMENT ON COLUMN audit_log.forced IS
+    'Признак принудительного действия администратора';
 
 -- --------------------------------------------------------------- индексы
 CREATE INDEX idx_account_client ON account (client_id);
@@ -712,3 +733,8 @@ CREATE INDEX idx_card_field_card ON card_measurement_field (card_id, sort_order)
 CREATE INDEX idx_card_norm_card ON card_material_norm (card_id);
 CREATE INDEX idx_order_garment_order ON order_garment (order_id);
 CREATE INDEX idx_order_measurement_order ON order_measurement (order_id);
+CREATE INDEX idx_audit_created ON audit_log (created_at DESC);
+CREATE INDEX idx_audit_entity ON audit_log (entity, created_at DESC);
+CREATE INDEX idx_audit_account ON audit_log (account_id, created_at DESC);
+CREATE INDEX idx_audit_order ON audit_log (order_id, created_at DESC)
+    WHERE order_id IS NOT NULL;

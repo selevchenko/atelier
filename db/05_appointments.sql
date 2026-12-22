@@ -32,6 +32,10 @@ BEGIN
         RAISE EXCEPTION 'График не найден или неактивен'
             USING ERRCODE = 'P0002';
     END IF;
+    IF NOT fn_employee_has_role(v_sched.employee_id, 'cutter') THEN
+        RAISE EXCEPTION 'Сотрудник временно недоступен или не является закройщиком'
+            USING ERRCODE = 'P0001';
+    END IF;
 
     IF p_from < v_sched.valid_from THEN
         p_from := v_sched.valid_from;

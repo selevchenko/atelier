@@ -451,8 +451,15 @@ DECLARE
     v_order customer_order%ROWTYPE;
     v_material material%ROWTYPE;
     v_emp uuid;
+    v_force boolean := fn_force_mode();
+    v_order_reserved numeric(12, 3);
+    v_stock_reserved numeric(12, 3);
 BEGIN
     PERFORM fn_require_roles(ARRAY['storekeeper', 'admin']);
+    IF v_force AND NOT fn_account_has_role('admin') THEN
+        RAISE EXCEPTION 'Принудительная выдача доступна администратору'
+            USING ERRCODE = '42501';
+    END IF;
     v_emp := fn_current_employee_id();
 
     SELECT * INTO v_req
@@ -472,8 +479,8 @@ BEGIN
       FROM customer_order
      WHERE id = v_req.order_id
        FOR UPDATE;
-    IF v_order.status NOT IN ('awaiting_measurement', 'in_progress',
-                              'awaiting_fitting', 'quality_check') THEN
+    IF NOT v_force AND v_order.status NOT IN ('awaiting_measurement', 'in_progress',
+                                              'awaiting_fitting', 'quality_check') THEN
         RAISE EXCEPTION 'Выдача недоступна в текущем статусе заказа'
             USING ERRCODE = 'P0001';
     END IF;
@@ -487,7 +494,12 @@ BEGIN
             RAISE EXCEPTION 'Материал заявки не связан со справочником'
                 USING ERRCODE = 'P0001';
         END IF;
-        IF v_req.quantity > v_om.reserved_qty - v_om.issued_qty THEN
+        IF v_req.quantity > v_om.required_qty - v_om.issued_qty THEN
+            RAISE EXCEPTION 'Недостаточно материала по заказу'
+                USING ERRCODE = 'P0001';
+        END IF;
+        IF NOT v_force
+           AND v_req.quantity > v_om.reserved_qty - v_om.issued_qty THEN
             RAISE EXCEPTION 'Недостаточный резерв по заказу'
                 USING ERRCODE = 'P0001';
         END IF;
@@ -496,28 +508,34 @@ BEGIN
           FROM material
          WHERE id = v_om.material_id
            FOR UPDATE;
-        IF v_material.reserved_qty < v_req.quantity
-           OR v_material.stock_qty < v_req.quantity THEN
+        IF v_material.stock_qty < v_req.quantity THEN
             RAISE EXCEPTION 'Недостаточно материала на складе'
                 USING ERRCODE = 'P0001';
         END IF;
+        IF NOT v_force AND v_material.reserved_qty < v_req.quantity THEN
+            RAISE EXCEPTION 'Недостаточно материала на складе'
+                USING ERRCODE = 'P0001';
+        END IF;
+
+        v_order_reserved := LEAST(v_om.reserved_qty, v_req.quantity);
+        v_stock_reserved := LEAST(v_material.reserved_qty, v_req.quantity);
 
         INSERT INTO stock_movement
             (material_id, kind, stock_delta, reserved_delta,
              order_id, order_material_id, issue_request_id, employee_id, basis)
         VALUES
-            (v_om.material_id, 'issue', -v_req.quantity, -v_req.quantity,
+            (v_om.material_id, 'issue', -v_req.quantity, -v_stock_reserved,
              v_req.order_id, v_om.id, v_req.id, v_emp,
              'Выдача по заявке ' || v_req.id::text);
 
         UPDATE material
            SET stock_qty = stock_qty - v_req.quantity,
-               reserved_qty = reserved_qty - v_req.quantity,
+               reserved_qty = reserved_qty - v_stock_reserved,
                updated_at = now()
          WHERE id = v_om.material_id;
 
         UPDATE order_material
-           SET reserved_qty = reserved_qty - v_req.quantity,
+           SET reserved_qty = reserved_qty - v_order_reserved,
                issued_qty = issued_qty + v_req.quantity,
                updated_at = now()
          WHERE id = v_om.id;
@@ -597,6 +615,10 @@ DECLARE
     v_emp uuid;
 BEGIN
     PERFORM fn_require_roles(ARRAY['storekeeper', 'admin']);
+    IF fn_force_mode() AND NOT fn_account_has_role('admin') THEN
+        RAISE EXCEPTION 'Принудительное изменение остатка доступно администратору'
+            USING ERRCODE = '42501';
+    END IF;
     v_emp := fn_current_employee_id();
     IF p_delta IS NULL OR p_delta = 0 THEN
         RAISE EXCEPTION 'Изменение остатка не может быть нулевым'
@@ -614,7 +636,12 @@ BEGIN
     IF NOT FOUND THEN
         RAISE EXCEPTION 'Материал не найден' USING ERRCODE = 'P0002';
     END IF;
-    IF v_material.stock_qty + p_delta < v_material.reserved_qty THEN
+    IF v_material.stock_qty + p_delta < 0 THEN
+        RAISE EXCEPTION 'Остаток не может быть отрицательным'
+            USING ERRCODE = 'P0001';
+    END IF;
+    IF NOT fn_force_mode()
+       AND v_material.stock_qty + p_delta < v_material.reserved_qty THEN
         RAISE EXCEPTION 'Остаток не может быть меньше резерва'
             USING ERRCODE = 'P0001';
     END IF;

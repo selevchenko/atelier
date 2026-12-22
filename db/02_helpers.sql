@@ -22,6 +22,52 @@ EXCEPTION WHEN invalid_text_representation THEN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION fn_msk_today()
+RETURNS date
+LANGUAGE sql STABLE
+SET search_path = atelier, pg_temp
+AS $$
+    SELECT (now() AT TIME ZONE 'Europe/Moscow')::date;
+$$;
+
+CREATE OR REPLACE FUNCTION fn_force_mode()
+RETURNS boolean
+LANGUAGE sql STABLE
+SET search_path = atelier, pg_temp
+AS $$
+    SELECT COALESCE(
+        NULLIF(current_setting('app.audit_force', true), '')::boolean, false);
+$$;
+
+CREATE OR REPLACE FUNCTION fn_account_blocked(p_account_id uuid)
+RETURNS boolean
+LANGUAGE sql STABLE
+SET search_path = atelier, pg_temp
+AS $$
+    SELECT EXISTS (
+        SELECT 1
+          FROM account a
+         WHERE a.id = p_account_id
+           AND a.blocked_until IS NOT NULL
+           AND a.blocked_until >= fn_msk_today());
+$$;
+
+CREATE OR REPLACE FUNCTION fn_account_usable(p_account_id uuid)
+RETURNS boolean
+LANGUAGE sql STABLE
+SET search_path = atelier, pg_temp
+AS $$
+    SELECT EXISTS (
+        SELECT 1
+          FROM account a
+          LEFT JOIN employee e ON e.id = a.employee_id
+         WHERE a.id = p_account_id
+           AND a.active
+           AND (e.id IS NULL OR e.active)
+           AND NOT (a.blocked_until IS NOT NULL
+                    AND a.blocked_until >= fn_msk_today()));
+$$;
+
 CREATE OR REPLACE FUNCTION fn_current_client_id()
 RETURNS uuid
 LANGUAGE sql STABLE
@@ -31,7 +77,8 @@ AS $$
       FROM account a
      WHERE a.id = fn_current_account_id()
        AND a.active
-       AND a.activated_at IS NOT NULL;
+       AND a.activated_at IS NOT NULL
+       AND NOT fn_account_blocked(a.id);
 $$;
 
 CREATE OR REPLACE FUNCTION fn_current_employee_id()
@@ -42,7 +89,7 @@ AS $$
     SELECT a.employee_id
       FROM account a
      WHERE a.id = fn_current_account_id()
-       AND a.active;
+       AND fn_account_usable(a.id);
 $$;
 
 CREATE OR REPLACE FUNCTION fn_account_has_role(p_code text)
@@ -56,7 +103,7 @@ AS $$
           JOIN account_role ar ON ar.account_id = a.id
           JOIN role r ON r.id = ar.role_id
          WHERE a.id = fn_current_account_id()
-           AND a.active
+           AND fn_account_usable(a.id)
            AND r.code = p_code);
 $$;
 
@@ -70,7 +117,7 @@ AS $$
       JOIN account_role ar ON ar.account_id = a.id
       JOIN role r ON r.id = ar.role_id
      WHERE a.id = fn_current_account_id()
-       AND a.active
+       AND fn_account_usable(a.id)
      ORDER BY CASE WHEN r.code = 'admin' THEN 0 ELSE 1 END, r.code
      LIMIT 1;
 $$;
@@ -91,7 +138,7 @@ BEGIN
           JOIN account_role ar ON ar.account_id = a.id
           JOIN role r ON r.id = ar.role_id
          WHERE a.id = fn_current_account_id()
-           AND a.active
+           AND fn_account_usable(a.id)
            AND r.code = ANY (p_roles)
     ) THEN
         RAISE EXCEPTION 'Недостаточно прав для операции'
@@ -111,7 +158,7 @@ AS $$
           JOIN account_role ar ON ar.account_id = a.id
           JOIN role r ON r.id = ar.role_id
          WHERE a.employee_id = p_employee_id
-           AND a.active
+           AND fn_account_usable(a.id)
            AND r.code = p_code);
 $$;
 
@@ -138,6 +185,22 @@ END;
 $$;
 
 -- --------------------------------------------------------------- журнал
+CREATE OR REPLACE FUNCTION fn_set_audit_context(
+    p_reason text,
+    p_forced boolean DEFAULT false
+)
+RETURNS void
+LANGUAGE plpgsql
+SET search_path = atelier, pg_temp
+AS $$
+BEGIN
+    PERFORM set_config('app.audit_reason',
+                       COALESCE(btrim(p_reason), ''), true);
+    PERFORM set_config('app.audit_force',
+                       CASE WHEN p_forced THEN 'true' ELSE 'false' END, true);
+END;
+$$;
+
 CREATE OR REPLACE FUNCTION fn_audit(
     p_action text,
     p_entity text,
@@ -148,9 +211,15 @@ RETURNS void
 LANGUAGE sql
 SET search_path = atelier, pg_temp
 AS $$
-    INSERT INTO audit_log (account_id, action, entity, entity_id, details)
-    VALUES (fn_current_account_id(), p_action, p_entity, p_entity_id,
-            COALESCE(p_details, '{}'::jsonb));
+    INSERT INTO audit_log
+        (account_id, actor_role_code, action, entity, entity_id, details,
+         reason, forced)
+    VALUES
+        (fn_current_account_id(), fn_current_role_code(), p_action, p_entity,
+         p_entity_id, COALESCE(p_details, '{}'::jsonb),
+         NULLIF(current_setting('app.audit_reason', true), ''),
+         COALESCE(NULLIF(current_setting('app.audit_force', true), '')::boolean,
+                  false));
 $$;
 
 CREATE OR REPLACE FUNCTION fn_log_status(
