@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:printing/printing.dart';
-import 'package:uuid/uuid.dart';
 
 import '../models.dart';
 import '../providers.dart';
@@ -1320,7 +1319,6 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
           asDouble(result['amount']),
           result['method'].toString(),
           kind == 'advance' ? 'Аванс по заказу' : 'Остаток по заказу',
-          idempotencyKey: const Uuid().v4(),
         ));
   }
 
@@ -1388,6 +1386,10 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
       maxLines: 2,
     );
     if (reason == null || !mounted) return;
+    if (!isClient && reason.trim().isEmpty) {
+      showMessage(context, 'Укажите причину отмены', error: true);
+      return;
+    }
     final ok = await showConfirm(
       context,
       title: 'Отменить заказ?',
@@ -1527,13 +1529,29 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
     await _runReload(() => ref.read(apiProvider).createNewMaterialRequest({
           'order_id': widget.orderId,
           ...result,
-        }, idempotencyKey: const Uuid().v4()));
+        }));
   }
 
   Future<void> _issueMaterialDialog(
       Map<String, dynamic> material, double available) async {
     final user = ref.read(authProvider).user!;
-    final staff = await ref.read(apiProvider).getStaff();
+    List<Map<String, dynamic>> staff;
+    try {
+      staff = await ref.read(apiProvider).getStaff();
+    } on OfflineException {
+      if (mounted) {
+        showMessage(context, 'Нет соединения с сервером', error: true);
+      }
+      return;
+    } on ApiError catch (e) {
+      if (mounted) showMessage(context, e.message, error: true);
+      return;
+    } catch (_) {
+      if (mounted) {
+        showMessage(context, 'Не удалось загрузить сотрудников', error: true);
+      }
+      return;
+    }
     if (!mounted) return;
     final recipients = staff
         .where((s) =>
@@ -1604,11 +1622,27 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
     await _runReload(() => ref.read(apiProvider).createIssueRequest({
           'order_id': widget.orderId,
           ...result,
-        }, idempotencyKey: const Uuid().v4()));
+        }));
   }
 
   Future<void> _bookSlot(String kind) async {
-    final slots = await ref.read(apiProvider).getSlots(widget.orderId, kind);
+    List<Map<String, dynamic>> slots;
+    try {
+      slots = await ref.read(apiProvider).getSlots(widget.orderId, kind);
+    } on OfflineException {
+      if (mounted) {
+        showMessage(context, 'Нет соединения с сервером', error: true);
+      }
+      return;
+    } on ApiError catch (e) {
+      if (mounted) showMessage(context, e.message, error: true);
+      return;
+    } catch (_) {
+      if (mounted) {
+        showMessage(context, 'Не удалось загрузить слоты', error: true);
+      }
+      return;
+    }
     if (!mounted) return;
     if (slots.isEmpty) {
       showMessage(context, 'Свободных слотов нет', error: true);
@@ -1624,7 +1658,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
           'order_id': widget.orderId,
           'slot_id': slotId,
           'kind': kind,
-        }, idempotencyKey: const Uuid().v4()));
+        }));
   }
 
   Future<void> _rescheduleDialog(String appointmentId) async {
@@ -1636,7 +1670,23 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
     if (appointments.isEmpty) return;
     final appointment = appointments.first;
     final kind = appointment['kind'].toString();
-    final slots = await ref.read(apiProvider).getSlots(widget.orderId, kind);
+    List<Map<String, dynamic>> slots;
+    try {
+      slots = await ref.read(apiProvider).getSlots(widget.orderId, kind);
+    } on OfflineException {
+      if (mounted) {
+        showMessage(context, 'Нет соединения с сервером', error: true);
+      }
+      return;
+    } on ApiError catch (e) {
+      if (mounted) showMessage(context, e.message, error: true);
+      return;
+    } catch (_) {
+      if (mounted) {
+        showMessage(context, 'Не удалось загрузить слоты', error: true);
+      }
+      return;
+    }
     if (!mounted) return;
     if (slots.isEmpty) {
       showMessage(context, 'Свободных слотов нет', error: true);
@@ -1651,7 +1701,6 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
     await _run(() => ref.read(apiProvider).rescheduleAppointment(
           appointmentId,
           slotId,
-          idempotencyKey: const Uuid().v4(),
         ));
   }
 

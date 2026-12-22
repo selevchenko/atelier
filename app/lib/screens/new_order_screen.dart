@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:uuid/uuid.dart';
 
 import '../models.dart';
 import '../providers.dart';
@@ -179,7 +178,7 @@ class _NewOrderScreenState extends ConsumerState<NewOrderScreen> {
       };
       final order = await ref
           .read(apiProvider)
-          .createOrder(body, idempotencyKey: const Uuid().v4());
+          .createOrder(body);
       if (!mounted) return;
       await Navigator.of(context).push(MaterialPageRoute(
         builder: (_) => OrderDetailScreen(orderId: order['id'].toString()),

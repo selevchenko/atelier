@@ -36,6 +36,8 @@ DECLARE
     v_card_id uuid;
     v_qty numeric(12, 3);
     v_line order_material%ROWTYPE;
+    v_fingerprint text;
+    v_existing_fp text;
 BEGIN
     PERFORM fn_require_roles(ARRAY['receiver', 'admin']);
     v_emp := fn_current_employee_id();
@@ -44,11 +46,28 @@ BEGIN
             USING ERRCODE = '42501';
     END IF;
 
+    v_fingerprint := md5(jsonb_build_object(
+        'client', p_client_id,
+        'cutter', p_cutter_id,
+        'garment', p_garment_card_id,
+        'repair_name', NULLIF(btrim(COALESCE(p_repair_name, '')), ''),
+        'repair_description',
+            NULLIF(btrim(COALESCE(p_repair_description, '')), ''),
+        'services', COALESCE(p_services, '[]'::jsonb),
+        'extras', COALESCE(p_extra_materials, '[]'::jsonb)
+    )::text);
+
     IF p_idempotency_key IS NOT NULL THEN
-        SELECT id INTO v_order_id
+        SELECT id, idempotency_fingerprint
+          INTO v_order_id, v_existing_fp
           FROM customer_order
          WHERE idempotency_key = p_idempotency_key;
         IF v_order_id IS NOT NULL THEN
+            IF v_existing_fp IS DISTINCT FROM v_fingerprint THEN
+                RAISE EXCEPTION
+                    'Ключ идемпотентности уже использован для другого запроса'
+                    USING ERRCODE = 'P0001';
+            END IF;
             RETURN v_order_id;
         END IF;
     END IF;
@@ -135,10 +154,11 @@ BEGIN
     INSERT INTO customer_order
         (client_id, created_by, cutter_id, status, current_action,
          requires_measurement, responsible_role_code, responsible_employee_id,
-         idempotency_key)
+         idempotency_key, idempotency_fingerprint)
     VALUES
         (p_client_id, v_emp, v_effective_cutter, 'created', 'none',
-         v_requires_measurement, 'receiver', v_emp, p_idempotency_key)
+         v_requires_measurement, 'receiver', v_emp, p_idempotency_key,
+         v_fingerprint)
     RETURNING id INTO v_order_id;
 
     INSERT INTO order_status_history
@@ -210,7 +230,8 @@ BEGIN
 
         IF COALESCE((v_item ->> 'client')::boolean, false)
            OR v_item ->> 'material_id' IS NULL THEN
-            IF v_item ->> 'name' IS NULL OR v_item ->> 'unit' IS NULL THEN
+            IF btrim(COALESCE(v_item ->> 'name', '')) = ''
+               OR btrim(COALESCE(v_item ->> 'unit', '')) = '' THEN
                 RAISE EXCEPTION 'Для материала клиента нужны наименование и единица'
                     USING ERRCODE = '22023';
             END IF;
@@ -222,8 +243,9 @@ BEGIN
         ELSE
             v_card_id := (v_item ->> 'material_id')::uuid;
             SELECT * INTO v_material FROM material WHERE id = v_card_id;
-            IF NOT FOUND THEN
-                RAISE EXCEPTION 'Материал не найден' USING ERRCODE = 'P0002';
+            IF NOT FOUND OR NOT v_material.active THEN
+                RAISE EXCEPTION 'Материал не найден или неактивен'
+                    USING ERRCODE = 'P0002';
             END IF;
             INSERT INTO order_material
                 (order_id, material_id, name, unit, required_qty, unit_price, source)
@@ -648,6 +670,8 @@ DECLARE
     v_paid numeric(12, 2);
     v_balance numeric(12, 2);
     v_method payment_method;
+    v_fingerprint text;
+    v_existing_fp text;
 BEGIN
     PERFORM fn_require_roles(ARRAY['receiver', 'admin']);
     v_emp := fn_current_employee_id();
@@ -658,12 +682,25 @@ BEGIN
         RAISE EXCEPTION 'Неизвестный способ оплаты' USING ERRCODE = '22023';
     END IF;
     v_method := p_method::payment_method;
+    v_fingerprint := md5(jsonb_build_object(
+        'order', p_order_id,
+        'kind', p_kind,
+        'amount', p_amount::numeric(12, 2),
+        'method', p_method,
+        'purpose', NULLIF(btrim(COALESCE(p_purpose, '')), '')
+    )::text);
 
     IF p_idempotency_key IS NOT NULL THEN
-        SELECT id INTO v_payment_id
+        SELECT id, idempotency_fingerprint
+          INTO v_payment_id, v_existing_fp
           FROM payment
          WHERE idempotency_key = p_idempotency_key;
         IF v_payment_id IS NOT NULL THEN
+            IF v_existing_fp IS DISTINCT FROM v_fingerprint THEN
+                RAISE EXCEPTION
+                    'Ключ идемпотентности уже использован для другого запроса'
+                    USING ERRCODE = 'P0001';
+            END IF;
             RETURN v_payment_id;
         END IF;
     END IF;
@@ -705,10 +742,10 @@ BEGIN
 
         INSERT INTO payment
             (order_id, kind, amount, method, purpose, accepted_by,
-             idempotency_key)
+             idempotency_key, idempotency_fingerprint)
         VALUES
             (p_order_id, 'advance', p_amount, v_method, p_purpose, v_emp,
-             p_idempotency_key)
+             p_idempotency_key, v_fingerprint)
         RETURNING id INTO v_payment_id;
 
         UPDATE purchase_request
@@ -746,10 +783,10 @@ BEGIN
 
     INSERT INTO payment
         (order_id, kind, amount, method, purpose, accepted_by,
-         idempotency_key)
+         idempotency_key, idempotency_fingerprint)
     VALUES
         (p_order_id, 'final', p_amount, v_method, p_purpose, v_emp,
-         p_idempotency_key)
+         p_idempotency_key, v_fingerprint)
     RETURNING id INTO v_payment_id;
 
     RETURN v_payment_id;
@@ -889,6 +926,11 @@ BEGIN
     ELSIF NOT (fn_account_has_role('receiver') OR fn_account_has_role('admin')) THEN
         RAISE EXCEPTION 'Недостаточно прав для отмены'
             USING ERRCODE = '42501';
+    END IF;
+
+    IF NOT fn_account_has_role('client')
+       AND (p_reason IS NULL OR char_length(btrim(p_reason)) = 0) THEN
+        RAISE EXCEPTION 'Укажите причину отмены' USING ERRCODE = '22023';
     END IF;
 
     IF v_order.status IN ('issued', 'cancelled') THEN

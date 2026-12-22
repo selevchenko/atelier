@@ -106,17 +106,24 @@ class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
               );
             },
           ),
-          if (unread > 0 && !_result!.fromCache)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 8),
-              child: Align(
-                alignment: Alignment.centerRight,
-                child: TextButton(
-                  onPressed: _readAll,
-                  child: const Text('Отметить все прочитанными'),
+          ValueListenableBuilder<bool>(
+            valueListenable: notificationsEnabledNotifier,
+            builder: (context, enabled, _) {
+              if (!enabled || unread <= 0 || _result!.fromCache) {
+                return const SizedBox.shrink();
+              }
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  child: TextButton(
+                    onPressed: _readAll,
+                    child: const Text('Отметить все прочитанными'),
+                  ),
                 ),
-              ),
-            ),
+              );
+            },
+          ),
           if (items.isEmpty)
             const Padding(
               padding: EdgeInsets.only(top: 50),

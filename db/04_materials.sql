@@ -21,15 +21,29 @@ DECLARE
     v_open numeric(12, 3);
     v_remaining numeric(12, 3);
     v_emp uuid;
+    v_fingerprint text;
+    v_existing_fp text;
 BEGIN
     PERFORM fn_require_roles(ARRAY['receiver', 'storekeeper', 'admin']);
     v_emp := fn_current_employee_id();
+    v_fingerprint := md5(jsonb_build_object(
+        'order_material', p_order_material_id,
+        'quantity', p_quantity::numeric(12, 3),
+        'supplier', NULLIF(btrim(COALESCE(p_supplier, '')), ''),
+        'note', NULLIF(btrim(COALESCE(p_note, '')), '')
+    )::text);
 
     IF p_idempotency_key IS NOT NULL THEN
-        SELECT id INTO v_request_id
+        SELECT id, idempotency_fingerprint
+          INTO v_request_id, v_existing_fp
           FROM purchase_request
          WHERE idempotency_key = p_idempotency_key;
         IF v_request_id IS NOT NULL THEN
+            IF v_existing_fp IS DISTINCT FROM v_fingerprint THEN
+                RAISE EXCEPTION
+                    'Ключ идемпотентности уже использован для другого запроса'
+                    USING ERRCODE = 'P0001';
+            END IF;
             RETURN v_request_id;
         END IF;
     END IF;
@@ -75,10 +89,10 @@ BEGIN
 
     INSERT INTO purchase_request
         (order_id, order_material_id, quantity, requested_by, created_at,
-         status, supplier, note, idempotency_key)
+         status, supplier, note, idempotency_key, idempotency_fingerprint)
     VALUES
         (v_order.id, v_om.id, p_quantity, v_emp, now(),
-         'created', p_supplier, p_note, p_idempotency_key)
+         'created', p_supplier, p_note, p_idempotency_key, v_fingerprint)
     RETURNING id INTO v_request_id;
 
     UPDATE order_material
@@ -111,15 +125,31 @@ DECLARE
     v_om_id uuid;
     v_emp uuid;
     v_sku text;
+    v_fingerprint text;
+    v_existing_fp text;
 BEGIN
     PERFORM fn_require_roles(ARRAY['receiver', 'storekeeper', 'admin']);
     v_emp := fn_current_employee_id();
+    v_fingerprint := md5(jsonb_build_object(
+        'order', p_order_id,
+        'name', NULLIF(btrim(COALESCE(p_name, '')), ''),
+        'unit', NULLIF(btrim(COALESCE(p_unit, '')), ''),
+        'quantity', p_quantity::numeric(12, 3),
+        'supplier', NULLIF(btrim(COALESCE(p_supplier, '')), ''),
+        'note', NULLIF(btrim(COALESCE(p_note, '')), '')
+    )::text);
 
     IF p_idempotency_key IS NOT NULL THEN
-        SELECT id INTO v_request_id
+        SELECT id, idempotency_fingerprint
+          INTO v_request_id, v_existing_fp
           FROM purchase_request
          WHERE idempotency_key = p_idempotency_key;
         IF v_request_id IS NOT NULL THEN
+            IF v_existing_fp IS DISTINCT FROM v_fingerprint THEN
+                RAISE EXCEPTION
+                    'Ключ идемпотентности уже использован для другого запроса'
+                    USING ERRCODE = 'P0001';
+            END IF;
             RETURN v_request_id;
         END IF;
     END IF;
@@ -163,10 +193,10 @@ BEGIN
 
     INSERT INTO purchase_request
         (order_id, order_material_id, quantity, requested_by,
-         status, supplier, note, idempotency_key)
+         status, supplier, note, idempotency_key, idempotency_fingerprint)
     VALUES
         (v_order.id, v_om_id, p_quantity, v_emp,
-         'created', p_supplier, p_note, p_idempotency_key)
+         'created', p_supplier, p_note, p_idempotency_key, v_fingerprint)
     RETURNING id INTO v_request_id;
 
     PERFORM fn_recalc_order(v_order.id);
@@ -189,6 +219,7 @@ DECLARE
     v_om order_material%ROWTYPE;
     v_order customer_order%ROWTYPE;
     v_emp uuid;
+    v_other_order uuid;
 BEGIN
     PERFORM fn_require_roles(ARRAY['storekeeper', 'admin']);
     v_emp := fn_current_employee_id();
@@ -234,6 +265,27 @@ BEGIN
        SET unit_price = p_price,
            updated_at = now()
      WHERE id = v_om.id;
+
+    -- Цена материала становится общей для ещё не оценённых открытых заказов.
+    FOR v_other_order IN
+        SELECT DISTINCT om.order_id
+          FROM order_material om
+          JOIN customer_order o ON o.id = om.order_id
+         WHERE om.material_id = v_om.material_id
+           AND om.source = 'warehouse'
+           AND om.unit_price IS NULL
+           AND om.order_id <> v_order.id
+           AND o.status NOT IN ('issued', 'cancelled')
+    LOOP
+        UPDATE order_material
+           SET unit_price = p_price,
+               updated_at = now()
+         WHERE material_id = v_om.material_id
+           AND source = 'warehouse'
+           AND unit_price IS NULL
+           AND order_id = v_other_order;
+        PERFORM fn_recalc_order(v_other_order);
+    END LOOP;
 
     UPDATE purchase_request
        SET unit_price = p_price,
@@ -364,15 +416,29 @@ DECLARE
     v_open numeric(12, 3);
     v_available numeric(12, 3);
     v_emp uuid;
+    v_fingerprint text;
+    v_existing_fp text;
 BEGIN
     PERFORM fn_require_roles(ARRAY['cutter', 'seamstress', 'admin']);
     v_emp := fn_current_employee_id();
+    v_fingerprint := md5(jsonb_build_object(
+        'order', p_order_id,
+        'order_material', p_order_material_id,
+        'quantity', p_quantity::numeric(12, 3),
+        'employee', p_employee_id
+    )::text);
 
     IF p_idempotency_key IS NOT NULL THEN
-        SELECT id INTO v_request_id
+        SELECT id, idempotency_fingerprint
+          INTO v_request_id, v_existing_fp
           FROM issue_request
          WHERE idempotency_key = p_idempotency_key;
         IF v_request_id IS NOT NULL THEN
+            IF v_existing_fp IS DISTINCT FROM v_fingerprint THEN
+                RAISE EXCEPTION
+                    'Ключ идемпотентности уже использован для другого запроса'
+                    USING ERRCODE = 'P0001';
+            END IF;
             RETURN v_request_id;
         END IF;
     END IF;
@@ -410,6 +476,25 @@ BEGIN
             USING ERRCODE = 'P0001';
     END IF;
 
+    IF NOT fn_account_has_role('admin') THEN
+        IF fn_account_has_role('cutter') THEN
+            IF v_order.cutter_id IS NOT NULL
+               AND v_order.cutter_id <> v_emp THEN
+                RAISE EXCEPTION 'Заказ закреплён за другим закройщиком'
+                    USING ERRCODE = '42501';
+            END IF;
+        ELSIF fn_account_has_role('seamstress') THEN
+            IF v_order.status NOT IN ('in_progress', 'quality_check')
+               AND NOT EXISTS (
+                   SELECT 1 FROM order_status_history h
+                    WHERE h.order_id = v_order.id
+                      AND h.employee_id = v_emp) THEN
+                RAISE EXCEPTION 'Заявка недоступна для этого заказа'
+                    USING ERRCODE = '42501';
+            END IF;
+        END IF;
+    END IF;
+
     SELECT COALESCE(SUM(quantity), 0)
       INTO v_open
       FROM issue_request
@@ -430,10 +515,10 @@ BEGIN
 
     INSERT INTO issue_request
         (order_id, order_material_id, quantity, employee_id, requested_by,
-         status, idempotency_key)
+         status, idempotency_key, idempotency_fingerprint)
     VALUES
         (p_order_id, p_order_material_id, p_quantity, p_employee_id, v_emp,
-         'created', p_idempotency_key)
+         'created', p_idempotency_key, v_fingerprint)
     RETURNING id INTO v_request_id;
 
     RETURN v_request_id;

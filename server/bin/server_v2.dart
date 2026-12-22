@@ -25,7 +25,7 @@ Future<void> main(List<String> args) async {
   }
 
   final host = env('ATELIER_HOST', '127.0.0.1')!;
-  final port = int.parse(env('ATELIER_PORT', env('PORT', '8083'))!);
+  final port = int.parse(env('ATELIER_PORT', env('PORT', '8084'))!);
   final db = await Db.open(
     host: env('ATELIER_DB_HOST', '127.0.0.1')!,
     port: int.parse(env('ATELIER_DB_PORT', '55432')!),
@@ -36,7 +36,7 @@ Future<void> main(List<String> args) async {
 
   final smsDebug = env('ATELIER_SMS_DEBUG', '0') != '0';
   final origins = (env('ATELIER_CORS_ORIGINS',
-              'http://127.0.0.1:8081,http://localhost:8081')!)
+              'http://127.0.0.1:8082,http://localhost:8082')!)
       .split(',')
       .map((e) => e.trim())
       .where((e) => e.isNotEmpty)
@@ -53,6 +53,6 @@ Future<void> main(List<String> args) async {
   final handler = const Pipeline()
       .addMiddleware(_requestLog())
       .addHandler(buildV2Handler(api));
-  final server = await serve(handler, host, port);
+  final server = await serve(handler, host, port, poweredByHeader: null);
   print('Atelier API v2 listening on http://${server.address.host}:${server.port}');
 }

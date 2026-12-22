@@ -276,6 +276,22 @@ String _mskToday() {
 bool _isBlockedUntil(String? blockedUntil) =>
     blockedUntil != null && blockedUntil.compareTo(_mskToday()) >= 0;
 
+({int limit, int offset}) _pageParams(Request req,
+    {int defaultLimit = 100, int maxLimit = 500}) {
+  final qp = req.url.queryParameters;
+  final limit = (_int(qp['limit']) ?? defaultLimit).clamp(1, maxLimit);
+  final offset = (_int(qp['offset']) ?? 0).clamp(0, 1000000);
+  return (limit: limit, offset: offset);
+}
+
+({List<ResultRow> rows, bool hasMore}) _trimPageRows(
+    Result result, ({int limit, int offset}) page) {
+  final rows = result.toList();
+  final hasMore = rows.length > page.limit;
+  if (hasMore) rows.removeLast();
+  return (rows: rows, hasMore: hasMore);
+}
+
 DateTime _mskNow() => DateTime.now().toUtc().add(const Duration(hours: 3));
 
 bool _isIsoDate(String value) {
@@ -325,7 +341,15 @@ class ApiV2 {
 
   // ------------------------------------------------------------- helpers
   Future<Map<String, dynamic>> _json(Request req) async {
+    const maxBody = 1024 * 1024;
+    final declared = req.contentLength;
+    if (declared != null && declared > maxBody) {
+      throw V2Exception(413, 'Слишком большой запрос');
+    }
     final text = await req.readAsString();
+    if (text.length > maxBody) {
+      throw V2Exception(413, 'Слишком большой запрос');
+    }
     if (text.trim().isEmpty) return {};
     final decoded = jsonDecode(text);
     if (decoded is Map) return Map<String, dynamic>.from(decoded);
@@ -581,6 +605,10 @@ class ApiV2 {
             'Аккаунт не активирован. Сначала активируйте его по SMS');
       }
 
+      await s.execute(sql('''
+        DELETE FROM atelier.sms_code
+         WHERE expires_at <= now() OR consumed_at IS NOT NULL
+      '''));
       final code =
           (100000 + _random.nextInt(900000)).toString(); // 6 цифр
       final hash = BCrypt.hashpw(code, BCrypt.gensalt(logRounds: 10));
@@ -664,6 +692,18 @@ class ApiV2 {
     return (ok: true, error: null);
   }
 
+  Future<Response> health(Request req) async {
+    try {
+      await db.tx('', (s) async {
+        await s.execute(sql('SELECT 1'));
+        return true;
+      });
+      return jsonResponse({'ok': true, 'db': true});
+    } catch (_) {
+      return jsonResponse({'ok': false, 'db': false}, status: 503);
+    }
+  }
+
   // ------------------------------------------------------------- auth routes
   Future<Response> login(Request req) async {
     final body = await _json(req);
@@ -714,6 +754,10 @@ class ApiV2 {
       final row = r.first.toColumnMap();
       final hash = row['password_hash'] as String?;
       if (hash == null) {
+        if (row['client_id'] != null) {
+          throw V2Exception(403,
+              'Аккаунт не активирован. Запросите SMS-код');
+        }
         throw V2Exception(401, 'Неверный логин или пароль');
       }
       bool ok;
@@ -725,6 +769,10 @@ class ApiV2 {
       if (!ok) {
         throw V2Exception(401, 'Неверный логин или пароль');
       }
+      await s.execute(sql('''
+        DELETE FROM atelier.session
+         WHERE expires_at <= now() OR revoked_at IS NOT NULL
+      '''));
       if (!(row['active'] as bool)) {
         throw V2Exception(403, 'Учётная запись заблокирована');
       }
@@ -975,6 +1023,7 @@ class ApiV2 {
     return _authorized(req, (s, user) async {
       _requireRoles(user, [_roleReceiver, _roleAdmin]);
       final query = _trim(req.url.queryParameters['query']);
+      final page = _pageParams(req, defaultLimit: 50);
       final r = await s.execute(
         sql('''
           SELECT c.id::text AS id, c.last_name, c.first_name, c.patronymic,
@@ -987,12 +1036,17 @@ class ApiV2 {
                   OR c.last_name ILIKE '%' || @query:text || '%'
                   OR c.first_name ILIKE '%' || @query:text || '%')
            ORDER BY c.last_name, c.first_name
-           LIMIT 50
+           LIMIT @limit:int OFFSET @offset:int
         '''),
-        parameters: {'query': query},
+        parameters: {
+          'query': query,
+          'limit': page.limit + 1,
+          'offset': page.offset,
+        },
       );
+      final pageRows = _trimPageRows(r, page);
       return jsonResponse({
-        'items': r.map((e) {
+        'items': pageRows.rows.map((e) {
           final m = e.toColumnMap();
           return {
             'id': m['id'],
@@ -1008,7 +1062,10 @@ class ApiV2 {
             'account_active': m['account_active'],
             'created_at': _iso(m['created_at']),
           };
-        }).toList()
+        }).toList(),
+        'limit': page.limit,
+        'offset': page.offset,
+        'has_more': pageRows.hasMore,
       });
     });
   }
@@ -1146,6 +1203,7 @@ class ApiV2 {
       }
 
       final whereSql = where.isEmpty ? '' : 'WHERE ${where.join(' AND ')}';
+      final page = _pageParams(req, defaultLimit: 100);
       final r = await s.execute(
         sql('''
           SELECT o.id::text AS id, o.number, o.status::text AS status,
@@ -1172,13 +1230,18 @@ class ApiV2 {
             LEFT JOIN atelier.employee ec ON ec.id = o.cutter_id
             $whereSql
            ORDER BY o.created_at DESC
-           LIMIT 100
+           LIMIT @limit:int OFFSET @offset:int
         '''),
-        parameters: params,
+        parameters: {
+          ...params,
+          'limit': page.limit + 1,
+          'offset': page.offset,
+        },
       );
 
+      final pageRows = _trimPageRows(r, page);
       return jsonResponse({
-        'items': r.map((e) {
+        'items': pageRows.rows.map((e) {
           final m = e.toColumnMap();
           final paid = _num(m['paid_total']) ?? 0;
           final finalTotal = _num(m['final_total']);
@@ -1224,7 +1287,10 @@ class ApiV2 {
             'paid_total': paid,
             'balance': balance,
           };
-        }).toList()
+        }).toList(),
+        'limit': page.limit,
+        'offset': page.offset,
+        'has_more': pageRows.hasMore,
       });
     });
   }
@@ -1247,6 +1313,16 @@ class ApiV2 {
       final cutterId = _trim(body['cutter_id']);
       final services = _list(body['services']);
       final extras = _list(body['extra_materials']);
+
+      var existed = false;
+      if (key.isNotEmpty) {
+        final existing = await s.execute(
+          sql('''SELECT 1 FROM atelier.customer_order
+                   WHERE idempotency_key = @key:text'''),
+          parameters: {'key': key},
+        );
+        existed = existing.isNotEmpty;
+      }
 
       final r = await s.execute(
         sql('''
@@ -1272,7 +1348,7 @@ class ApiV2 {
         },
       );
       final orderId = r.first[0] as String;
-      await _notifyPurchaseRequests(s, orderId);
+      if (!existed) await _notifyPurchaseRequests(s, orderId);
       return jsonResponse(await _loadOrderDetail(s, user, orderId), status: 201);
     });
   }
@@ -1672,6 +1748,7 @@ class ApiV2 {
 
       final cutter = (order['effective_cutter'] as String?) ??
           (order['cutter_id'] as String?);
+      final page = _pageParams(req, defaultLimit: 100);
       final res = await s.execute(
         sql('''
           SELECT sl.id::text AS id, sl.starts_at, sl.ends_at,
@@ -1685,12 +1762,17 @@ class ApiV2 {
              AND (NULLIF(@cutter:text, '') IS NULL
                   OR sl.cutter_id = @cutter:text::uuid)
            ORDER BY sl.starts_at
-           LIMIT 100
+           LIMIT @limit:int OFFSET @offset:int
         '''),
-        parameters: {'cutter': cutter ?? ''},
+        parameters: {
+          'cutter': cutter ?? '',
+          'limit': page.limit + 1,
+          'offset': page.offset,
+        },
       );
+      final pageRows = _trimPageRows(res, page);
       return jsonResponse({
-        'items': res.map((e) {
+        'items': pageRows.rows.map((e) {
           final m = e.toColumnMap();
           return {
             'id': m['id'],
@@ -1699,7 +1781,10 @@ class ApiV2 {
             if (!user.isClient) 'cutter_id': m['cutter_id'],
             if (!user.isClient) 'cutter_name': _fio(m, ''),
           };
-        }).toList()
+        }).toList(),
+        'limit': page.limit,
+        'offset': page.offset,
+        'has_more': pageRows.hasMore,
       });
     });
   }
@@ -1716,7 +1801,16 @@ class ApiV2 {
       if (orderId.isEmpty || slotId.isEmpty) {
         throw V2Exception(422, 'Укажите заказ и слот');
       }
-      await s.execute(
+      var existed = false;
+      if (key.isNotEmpty) {
+        final existing = await s.execute(
+          sql('''SELECT 1 FROM atelier.appointment
+                   WHERE idempotency_key = @key:text'''),
+          parameters: {'key': key},
+        );
+        existed = existing.isNotEmpty;
+      }
+      final booked = await s.execute(
         sql('''SELECT atelier.fn_book_slot(@order:uuid, @slot:uuid, @kind:text,
                                          NULLIF(@key:text, ''))'''),
         parameters: {
@@ -1726,6 +1820,20 @@ class ApiV2 {
           'key': key,
         },
       );
+      final appointmentId = booked.first[0] as String;
+      if (!existed) {
+        final when = await _appointmentWhen(s, appointmentId);
+        await _notifyClient(
+          s,
+          orderId,
+          'appointment_booked',
+          vars: {
+            'kind': _appointmentKindLabels[kind] ?? kind,
+            'when': when,
+          },
+          actionType: 'book',
+        );
+      }
       return jsonResponse(await _loadOrderDetail(s, user, orderId));
     });
   }
@@ -1770,6 +1878,7 @@ class ApiV2 {
         params['to'] = to;
       }
       final whereSql = where.isEmpty ? '' : 'WHERE ${where.join(' AND ')}';
+      final page = _pageParams(req, defaultLimit: 200);
       final res = await s.execute(
         sql('''
           SELECT a.id::text AS id, a.kind::text AS kind,
@@ -1788,12 +1897,17 @@ class ApiV2 {
             LEFT JOIN atelier.employee ec ON ec.id = a.cutter_id
             $whereSql
            ORDER BY s.starts_at DESC
-           LIMIT 200
+           LIMIT @limit:int OFFSET @offset:int
         '''),
-        parameters: params,
+        parameters: {
+          ...params,
+          'limit': page.limit + 1,
+          'offset': page.offset,
+        },
       );
+      final pageRows = _trimPageRows(res, page);
       return jsonResponse({
-        'items': res.map((e) {
+        'items': pageRows.rows.map((e) {
           final m = e.toColumnMap();
           final showName = !user.isClient;
           return {
@@ -1810,7 +1924,10 @@ class ApiV2 {
             'ends_at': _iso(m['ends_at']),
             'cutter_name': showName ? _fio(m, 'cutter') : null,
           };
-        }).toList()
+        }).toList(),
+        'limit': page.limit,
+        'offset': page.offset,
+        'has_more': pageRows.hasMore,
       });
     });
   }
@@ -1832,6 +1949,21 @@ class ApiV2 {
       throw V2Exception(404, 'Запись не найдена');
     }
     return (orderId: m['order_id'] as String, kind: m['kind'] as String);
+  }
+
+  Future<String> _appointmentWhen(Session s, String appointmentId) async {
+    final r = await s.execute(
+      sql('''
+        SELECT to_char(sl.starts_at AT TIME ZONE 'Europe/Moscow',
+                       'DD.MM.YYYY HH24:MI')
+          FROM atelier.appointment a
+          JOIN atelier.appointment_slot sl ON sl.id = a.slot_id
+         WHERE a.id = @id:uuid
+      '''),
+      parameters: {'id': appointmentId},
+    );
+    if (r.isEmpty) return '';
+    return (r.first[0] as String?) ?? '';
   }
 
   Future<Response> cancelAppointment(Request req, String id) {
@@ -1902,10 +2034,40 @@ class ApiV2 {
       final key = _trim(
           req.headers['idempotency-key'] ?? body['idempotency_key']);
       if (newSlot.isEmpty) throw V2Exception(422, 'Выберите новый слот');
-      await s.execute(
+      if (key.isNotEmpty) {
+        final existing = await s.execute(
+          sql('''SELECT id::text AS id, order_id::text AS order_id,
+                        slot_id::text AS slot_id
+                   FROM atelier.appointment
+                  WHERE idempotency_key = @key:text'''),
+          parameters: {'key': key},
+        );
+        if (existing.isNotEmpty) {
+          final m = existing.first.toColumnMap();
+          if (m['order_id'] == info.orderId &&
+              m['slot_id'] == newSlot &&
+              m['id'] != id) {
+            return jsonResponse(
+                await _loadOrderDetail(s, user, info.orderId));
+          }
+        }
+      }
+      final rescheduled = await s.execute(
         sql('''SELECT atelier.fn_reschedule_appointment(
                   @id:uuid, @slot:uuid, NULLIF(@key:text, ''))'''),
         parameters: {'id': id, 'slot': newSlot, 'key': key},
+      );
+      final newId = rescheduled.first[0] as String;
+      final when = await _appointmentWhen(s, newId);
+      await _notifyClient(
+        s,
+        info.orderId,
+        'appointment_rescheduled',
+        vars: {
+          'kind': _appointmentKindLabels[info.kind] ?? info.kind,
+          'when': when,
+        },
+        actionType: 'reschedule',
       );
       return jsonResponse(await _loadOrderDetail(s, user, info.orderId));
     });
@@ -2195,6 +2357,7 @@ class ApiV2 {
     return _authorized(req, (s, user) async {
       _requireRoles(user, [_roleStorekeeper, _roleAdmin]);
       final materialId = _trim(req.url.queryParameters['material_id']);
+      final page = _pageParams(req, defaultLimit: 200);
       final r = await s.execute(
         sql('''
           SELECT sm.id::text AS id, sm.kind::text AS kind,
@@ -2207,12 +2370,17 @@ class ApiV2 {
            WHERE NULLIF(@material:text, '') IS NULL
               OR sm.material_id = @material:text::uuid
            ORDER BY sm.created_at DESC
-           LIMIT 200
+           LIMIT @limit:int OFFSET @offset:int
         '''),
-        parameters: {'material': materialId},
+        parameters: {
+          'material': materialId,
+          'limit': page.limit + 1,
+          'offset': page.offset,
+        },
       );
+      final pageRows = _trimPageRows(r, page);
       return jsonResponse({
-        'items': r.map((e) {
+        'items': pageRows.rows.map((e) {
           final m = e.toColumnMap();
           return {
             'id': m['id'],
@@ -2225,7 +2393,10 @@ class ApiV2 {
             'employee_name': _fio(m, ''),
             'created_at': _iso(m['created_at']),
           };
-        }).toList()
+        }).toList(),
+        'limit': page.limit,
+        'offset': page.offset,
+        'has_more': pageRows.hasMore,
       });
     });
   }
@@ -2354,6 +2525,7 @@ class ApiV2 {
         where = 'WHERE pr.status = @status:text::atelier.purchase_status';
         params['status'] = status;
       }
+      final page = _pageParams(req, defaultLimit: 200);
       final r = await s.execute(
         sql('''
           SELECT pr.id::text AS id, pr.order_id::text AS order_id,
@@ -2369,12 +2541,17 @@ class ApiV2 {
             LEFT JOIN atelier.employee e ON e.id = pr.requested_by
             $where
            ORDER BY pr.created_at DESC
-           LIMIT 200
+           LIMIT @limit:int OFFSET @offset:int
         '''),
-        parameters: params,
+        parameters: {
+          ...params,
+          'limit': page.limit + 1,
+          'offset': page.offset,
+        },
       );
+      final pageRows = _trimPageRows(r, page);
       return jsonResponse({
-        'items': r.map((e) {
+        'items': pageRows.rows.map((e) {
           final m = e.toColumnMap();
           return {
             'id': m['id'],
@@ -2391,7 +2568,10 @@ class ApiV2 {
             'requested_by_name': _fio(m, 'req'),
             'created_at': _iso(m['created_at']),
           };
-        }).toList()
+        }).toList(),
+        'limit': page.limit,
+        'offset': page.offset,
+        'has_more': pageRows.hasMore,
       });
     });
   }
@@ -2407,6 +2587,15 @@ class ApiV2 {
       if (orderMaterialId.isEmpty || qty == null) {
         throw V2Exception(422, 'Укажите материал и количество');
       }
+      var existed = false;
+      if (key.isNotEmpty) {
+        final existing = await s.execute(
+          sql('''SELECT 1 FROM atelier.purchase_request
+                   WHERE idempotency_key = @key:text'''),
+          parameters: {'key': key},
+        );
+        existed = existing.isNotEmpty;
+      }
       final r = await s.execute(
         sql('''SELECT atelier.fn_create_purchase_request(
                   @om:uuid, @qty:numeric, NULLIF(@supplier:text, ''),
@@ -2420,7 +2609,7 @@ class ApiV2 {
         },
       );
       final requestId = r.first[0] as String;
-      await _notifyPurchaseRequest(s, requestId);
+      if (!existed) await _notifyPurchaseRequest(s, requestId);
       return jsonResponse(await _purchaseRequestJson(s, requestId),
           status: 201);
     });
@@ -2451,6 +2640,15 @@ class ApiV2 {
         throw V2Exception(422,
             'Укажите номер заказа, материал, единицу и количество');
       }
+      var existed = false;
+      if (key.isNotEmpty) {
+        final existing = await s.execute(
+          sql('''SELECT 1 FROM atelier.purchase_request
+                   WHERE idempotency_key = @key:text'''),
+          parameters: {'key': key},
+        );
+        existed = existing.isNotEmpty;
+      }
       final r = await s.execute(
         sql('''SELECT atelier.fn_create_new_material_request(
                   @order:uuid, @name:text, @unit:text, @qty:numeric,
@@ -2467,7 +2665,7 @@ class ApiV2 {
         },
       );
       final requestId = r.first[0] as String;
-      await _notifyPurchaseRequest(s, requestId);
+      if (!existed) await _notifyPurchaseRequest(s, requestId);
       return jsonResponse(await _purchaseRequestJson(s, requestId),
           status: 201);
     });
@@ -2585,14 +2783,14 @@ class ApiV2 {
         params['emp'] = user.employeeId;
       }
       if (status.isNotEmpty) {
-        if (!_statusLabels.containsKey(status) &&
-            !const ['created', 'issued', 'cancelled'].contains(status)) {
+        if (!const ['created', 'issued', 'cancelled'].contains(status)) {
           throw V2Exception(422, 'Неизвестный статус выдачи');
         }
         where.add('ir.status = @status:text::atelier.issue_status');
         params['status'] = status;
       }
       final whereSql = where.isEmpty ? '' : 'WHERE ${where.join(' AND ')}';
+      final page = _pageParams(req, defaultLimit: 200);
       final r = await s.execute(
         sql('''
           SELECT ir.id::text AS id, ir.order_id::text AS order_id,
@@ -2609,12 +2807,17 @@ class ApiV2 {
             LEFT JOIN atelier.employee er ON er.id = ir.requested_by
             $whereSql
            ORDER BY ir.created_at DESC
-           LIMIT 200
+           LIMIT @limit:int OFFSET @offset:int
         '''),
-        parameters: params,
+        parameters: {
+          ...params,
+          'limit': page.limit + 1,
+          'offset': page.offset,
+        },
       );
+      final pageRows = _trimPageRows(r, page);
       return jsonResponse({
-        'items': r.map((e) {
+        'items': pageRows.rows.map((e) {
           final m = e.toColumnMap();
           return {
             'id': m['id'],
@@ -2629,7 +2832,10 @@ class ApiV2 {
             'created_at': _iso(m['created_at']),
             'issued_at': m['issued_at'] == null ? null : _iso(m['issued_at']),
           };
-        }).toList()
+        }).toList(),
+        'limit': page.limit,
+        'offset': page.offset,
+        'has_more': pageRows.hasMore,
       });
     });
   }
@@ -2665,6 +2871,15 @@ class ApiV2 {
           qty == null || employeeId.isEmpty) {
         throw V2Exception(422, 'Заполните заказ, материал и получателя');
       }
+      var existed = false;
+      if (key.isNotEmpty) {
+        final existing = await s.execute(
+          sql('''SELECT 1 FROM atelier.issue_request
+                   WHERE idempotency_key = @key:text'''),
+          parameters: {'key': key},
+        );
+        existed = existing.isNotEmpty;
+      }
       final r = await s.execute(
         sql('''SELECT atelier.fn_create_issue_request(
                   @order:uuid, @om:uuid, @qty:numeric, @employee:uuid,
@@ -2678,7 +2893,7 @@ class ApiV2 {
         },
       );
       final requestId = r.first[0] as String;
-      await _notifyIssueRequest(s, requestId);
+      if (!existed) await _notifyIssueRequest(s, requestId);
       return jsonResponse(await _issueRequestJson(s, requestId),
           status: 201);
     });
@@ -4127,8 +4342,7 @@ class ApiV2 {
     }
   }
 
-  Future<void> _notifyPurchaseRequest(
-      Session s, String requestId, {String? includeOrderId}) async {
+  Future<void> _notifyPurchaseRequest(Session s, String requestId) async {
     final r = await s.execute(
       sql('''
         SELECT pr.order_id::text AS order_id, o.number, pr.quantity,
@@ -4156,7 +4370,6 @@ class ApiV2 {
         'unit': m['unit'] as String,
         'employee': _fio(m, ''),
       },
-      orderId: includeOrderId,
       includeOrderId: false,
     );
   }
@@ -4205,6 +4418,7 @@ class ApiV2 {
 
   Future<Response> notifications(Request req) {
     return _authorized(req, (s, user) async {
+      final page = _pageParams(req, defaultLimit: 100);
       final r = await s.execute(
         sql('''
           SELECT id::text AS id, order_id::text AS order_id, title, body,
@@ -4212,11 +4426,16 @@ class ApiV2 {
             FROM atelier.notification
            WHERE account_id = @account:uuid
            ORDER BY created_at DESC
-           LIMIT 100
+           LIMIT @limit:int OFFSET @offset:int
         '''),
-        parameters: {'account': user.id},
+        parameters: {
+          'account': user.id,
+          'limit': page.limit + 1,
+          'offset': page.offset,
+        },
       );
-      final items = r.map((e) {
+      final pageRows = _trimPageRows(r, page);
+      final items = pageRows.rows.map((e) {
         final m = e.toColumnMap();
         return {
           'id': m['id'],
@@ -4237,18 +4456,24 @@ class ApiV2 {
       return jsonResponse({
         'items': items,
         'unread': unread.first[0],
+        'limit': page.limit,
+        'offset': page.offset,
+        'has_more': pageRows.hasMore,
       });
     });
   }
 
   Future<Response> readNotification(Request req, String id) {
     return _authorized(req, (s, user) async {
-      await s.execute(
+      final result = await s.execute(
         sql('''UPDATE atelier.notification
                   SET read_at = now()
                 WHERE id = @id:uuid AND account_id = @account:uuid'''),
         parameters: {'id': id, 'account': user.id},
       );
+      if (result.affectedRows == 0) {
+        throw V2Exception(404, 'Уведомление не найдено');
+      }
       return jsonResponse({'ok': true});
     });
   }
@@ -4272,6 +4497,19 @@ class ApiV2 {
       final comment = _trim(body['comment']);
       if (comment.isEmpty) {
         throw V2Exception(422, 'Введите текст уведомления');
+      }
+      final order = await s.execute(
+        sql('''SELECT cutter_id::text AS cutter_id
+                 FROM atelier.customer_order WHERE id = @id:uuid'''),
+        parameters: {'id': orderId},
+      );
+      if (order.isEmpty) throw V2Exception(404, 'Заказ не найден');
+      final cutterId = order.first.toColumnMap()['cutter_id'] as String?;
+      if (user.roles.contains(_roleCutter) &&
+          !user.isAdmin &&
+          cutterId != null &&
+          cutterId != user.employeeId) {
+        throw V2Exception(403, 'Заказ закреплён за другим закройщиком');
       }
       await _notifyClient(s, orderId, 'manual_delay',
           vars: {'comment': comment}, comment: comment);
@@ -4784,7 +5022,7 @@ class ApiV2 {
     final canManualNotify = !isTerminal &&
         (user.isAdmin ||
             user.roles.contains(_roleReceiver) ||
-            user.roles.contains(_roleCutter));
+            (isCutter && cutterCanAct));
 
     final auditEvents = await _orderAuditEvents(
       s,
@@ -4906,7 +5144,8 @@ class ApiV2 {
 
 Handler buildV2Handler(ApiV2 api) {
   final router = Router()
-    ..get('/health', (Request req) => jsonResponse({'ok': true}))
+    ..get('/health', api.health)
+    ..get('/api/v2/health', api.health)
     ..get('/api/v2', (Request req) => jsonResponse({'api': 'atelier', 'version': 2}))
     ..post('/api/v2/auth/login', api.login)
     ..get('/api/v2/auth/me', api.me)
@@ -4999,14 +5238,21 @@ Handler buildV2Handler(ApiV2 api) {
                 'Authorization, Content-Type, Idempotency-Key',
             'access-control-max-age': '600',
             'vary': 'Origin',
+            'cache-control': 'no-store',
           });
         }
         final response = await inner(req);
-        if (!allowed) return response;
+        if (!allowed) {
+          return response.change(headers: {
+            ...response.headers,
+            'cache-control': 'no-store',
+          });
+        }
         return response.change(headers: {
           ...response.headers,
           'access-control-allow-origin': origin,
           'vary': 'Origin',
+          'cache-control': 'no-store',
         });
       };
 

@@ -81,14 +81,21 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
             runSpacing: 10,
             children: [
               if (role != 'storekeeper')
-                _stat(context, 'Заказов в работе', _summarizeOrders(orders),
+                _stat(context, 'Активных заказов', _summarizeOrders(orders),
                     Icons.receipt_long_outlined),
               if (role != 'storekeeper')
                 _stat(context, 'Записей сегодня',
                     '${d['today_appointments'] ?? 0}', Icons.event_available_outlined),
-              _stat(context, 'Непрочитанных уведомлений',
-                  '${d['unread_notifications'] ?? 0}',
-                  Icons.notifications_none_rounded),
+              ValueListenableBuilder<bool>(
+                valueListenable: notificationsEnabledNotifier,
+                builder: (context, enabled, _) => enabled
+                    ? _stat(
+                        context,
+                        'Непрочитанных уведомлений',
+                        '${d['unread_notifications'] ?? 0}',
+                        Icons.notifications_none_rounded)
+                    : const SizedBox.shrink(),
+              ),
               if (purchases.isNotEmpty)
                 _stat(context, 'Закупок в очереди',
                     _summarizePurchases(purchases), Icons.shopping_cart_outlined),
@@ -170,8 +177,10 @@ class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   }
 
   String _summarizeOrders(Map<String, dynamic> orders) {
-    final total = orders.values.fold<int>(0, (s, e) => s + asInt(e));
-    return '$total';
+    final active = orders.entries
+        .where((e) => e.key != 'issued' && e.key != 'cancelled')
+        .fold<int>(0, (s, e) => s + asInt(e.value));
+    return '$active';
   }
 
   String _summarizePurchases(Map<String, dynamic> p) =>

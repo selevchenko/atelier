@@ -94,6 +94,8 @@ DECLARE
     v_effective uuid;
     v_appointment_id uuid;
     v_kind appointment_kind;
+    v_fingerprint text;
+    v_existing_fp text;
 BEGIN
     PERFORM fn_require_roles(ARRAY['client', 'receiver', 'admin']);
     v_account_id := fn_current_account_id();
@@ -102,12 +104,23 @@ BEGIN
         RAISE EXCEPTION 'Неизвестный вид записи' USING ERRCODE = '22023';
     END IF;
     v_kind := p_kind::appointment_kind;
+    v_fingerprint := md5(jsonb_build_object(
+        'order', p_order_id,
+        'slot', p_slot_id,
+        'kind', p_kind
+    )::text);
 
     IF p_idempotency_key IS NOT NULL THEN
-        SELECT id INTO v_appointment_id
+        SELECT id, idempotency_fingerprint
+          INTO v_appointment_id, v_existing_fp
           FROM appointment
          WHERE idempotency_key = p_idempotency_key;
         IF v_appointment_id IS NOT NULL THEN
+            IF v_existing_fp IS DISTINCT FROM v_fingerprint THEN
+                RAISE EXCEPTION
+                    'Ключ идемпотентности уже использован для другой записи'
+                    USING ERRCODE = 'P0001';
+            END IF;
             RETURN v_appointment_id;
         END IF;
     END IF;
@@ -181,10 +194,10 @@ BEGIN
 
     INSERT INTO appointment
         (slot_id, order_id, client_id, cutter_id, kind, status,
-         created_by, idempotency_key)
+         created_by, idempotency_key, idempotency_fingerprint)
     VALUES
         (v_slot.id, v_order.id, v_client_id, v_slot.cutter_id, v_kind,
-         'booked', v_account_id, p_idempotency_key)
+         'booked', v_account_id, p_idempotency_key, v_fingerprint)
     RETURNING id INTO v_appointment_id;
 
     UPDATE appointment_slot
