@@ -7,7 +7,9 @@ info:
     Авторизация — Bearer JWT, выданный после входа или активации. Роли:
     client, receiver, cutter, seamstress, storekeeper, admin.
     Изменяющие операции, для которых указан Idempotency-Key, повторяются
-    безопасно при том же ключе.
+    безопасно при том же ключе. Метки времени в JSON передаются в UTC
+    ISO 8601; интерфейс отображает время в Europe/Moscow. Списки
+    поддерживают limit/offset; ответ содержит has_more.
   license:
     name: Учебный проект
 servers:
@@ -23,6 +25,7 @@ tags:
   - name: notifications
   - name: reports
   - name: admin
+  - name: service
 security:
   - bearerAuth: []
 components:
@@ -47,6 +50,16 @@ components:
       in: query
       required: false
       schema: {type: string}
+    Limit:
+      name: limit
+      in: query
+      required: false
+      schema: {type: integer, minimum: 1, maximum: 500, default: 100}
+    Offset:
+      name: offset
+      in: query
+      required: false
+      schema: {type: integer, minimum: 0, default: 0}
   schemas:
     Error:
       type: object
@@ -87,8 +100,8 @@ components:
         code: {type: string}
         kind: {type: string, enum: [garment, service]}
         name: {type: string}
-        category: {type: string, nullable: true}
-        description: {type: string, nullable: true}
+        category: {type: [string, "null"]}
+        description: {type: [string, "null"]}
         approx_work_price: {type: number}
         duration_days: {type: integer}
         requires_measurement: {type: boolean}
@@ -106,9 +119,9 @@ components:
           enum: [created, awaiting_payment, awaiting_materials, awaiting_measurement,
                  in_progress, awaiting_fitting, quality_check, ready, issued, cancelled]
         garment_name: {type: string}
-        client_name: {type: string, nullable: true}
-        cutter_name: {type: string, nullable: true}
-        final_total: {type: number, nullable: true}
+        client_name: {type: [string, "null"]}
+        cutter_name: {type: [string, "null"]}
+        final_total: {type: [number, "null"]}
     OrderDetail:
       type: object
       additionalProperties: true
@@ -131,6 +144,10 @@ components:
       required: [items]
       properties:
         items: {type: array, items: {type: object, additionalProperties: true}}
+        limit: {type: integer}
+        offset: {type: integer}
+        has_more: {type: boolean}
+        total: {type: integer}
     Message:
       type: object
       additionalProperties: true
@@ -288,7 +305,10 @@ paths:
     get:
       tags: [clients]
       summary: Список клиентов (приёмщик, администратор)
-      parameters: [{$ref: '#/components/parameters/Query'}]
+      parameters:
+        - {$ref: '#/components/parameters/Query'}
+        - {$ref: '#/components/parameters/Limit'}
+        - {$ref: '#/components/parameters/Offset'}
       responses:
         '200':
           description: Клиенты
@@ -333,6 +353,8 @@ paths:
       parameters:
         - {name: scope, in: query, schema: {type: string, enum: [active, completed, all]}}
         - {name: status, in: query, schema: {type: string}}
+        - {$ref: '#/components/parameters/Limit'}
+        - {$ref: '#/components/parameters/Offset'}
       responses:
         '200':
           description: Заказы
@@ -534,6 +556,8 @@ paths:
       parameters:
         - {name: order_id, in: query, required: true, schema: {type: string, format: uuid}}
         - {name: kind, in: query, required: true, schema: {type: string, enum: [measurement, fitting]}}
+        - {$ref: '#/components/parameters/Limit'}
+        - {$ref: '#/components/parameters/Offset'}
       responses:
         '200':
           description: Слоты; клиенту ФИО закройщика не передаются
@@ -544,6 +568,12 @@ paths:
     get:
       tags: [appointments]
       summary: Записи в рамках прав роли
+      parameters:
+        - {name: from, in: query, schema: {type: string, format: date}}
+        - {name: to, in: query, schema: {type: string, format: date}}
+        - {name: status, in: query, schema: {type: string}}
+        - {$ref: '#/components/parameters/Limit'}
+        - {$ref: '#/components/parameters/Offset'}
       responses:
         '200':
           description: Записи
@@ -622,6 +652,10 @@ paths:
     get:
       tags: [materials]
       summary: Журнал складских движений
+      parameters:
+        - {name: material_id, in: query, schema: {type: string, format: uuid}}
+        - {$ref: '#/components/parameters/Limit'}
+        - {$ref: '#/components/parameters/Offset'}
       responses:
         '200':
           description: Движения
@@ -666,6 +700,10 @@ paths:
     get:
       tags: [materials]
       summary: Заявки на закупку
+      parameters:
+        - {name: status, in: query, schema: {type: string}}
+        - {$ref: '#/components/parameters/Limit'}
+        - {$ref: '#/components/parameters/Offset'}
       responses:
         '200':
           description: Заявки
@@ -738,6 +776,10 @@ paths:
     get:
       tags: [materials]
       summary: Заявки на выдачу материалов
+      parameters:
+        - {name: status, in: query, schema: {type: string}}
+        - {$ref: '#/components/parameters/Limit'}
+        - {$ref: '#/components/parameters/Offset'}
       responses:
         '200':
           description: Заявки; кладовщику не передаются клиент и изделие
@@ -772,6 +814,9 @@ paths:
     get:
       tags: [notifications]
       summary: Уведомления текущего аккаунта
+      parameters:
+        - {$ref: '#/components/parameters/Limit'}
+        - {$ref: '#/components/parameters/Offset'}
       responses:
         '200':
           description: Уведомления и unread
@@ -922,8 +967,9 @@ paths:
                 slot_minutes: {type: integer, default: 60}
                 valid_from: {type: string, format: date}
                 valid_to: {type: string, format: date}
+                generate_slots: {type: boolean, default: false}
       responses:
-        '201': {description: График создан; id}
+        '201': {description: График создан; id и slots_created}
   /api/v2/admin/schedules/{id}/generate:
     post:
       tags: [admin]
@@ -954,3 +1000,167 @@ paths:
             schema: {type: object, additionalProperties: true}
       responses:
         '200': {description: Шаблон изменён}
+
+  /api/v2:
+    get:
+      tags: [service]
+      summary: Сведения о версии API
+      security: []
+      responses:
+        '200': {description: API и версия}
+  /health:
+    get:
+      tags: [service]
+      summary: Проверка доступности API и БД
+      security: []
+      responses:
+        '200': {description: API и БД доступны}
+        '503': {description: БД недоступна}
+  /api/v2/health:
+    get:
+      tags: [service]
+      summary: Проверка доступности API и БД (алиас)
+      security: []
+      responses:
+        '200': {description: API и БД доступны}
+        '503': {description: БД недоступна}
+  /api/v2/admin/employees/{id}:
+    patch:
+      tags: [admin]
+      summary: Изменение сотрудника, роли, активности и временной блокировки
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                last_name: {type: string}
+                first_name: {type: string}
+                patronymic: {type: string}
+                phone: {type: string}
+                email: {type: string}
+                role: {type: string, enum: [receiver, cutter, seamstress, storekeeper, admin]}
+                active: {type: boolean}
+                blocked_until: {type: string, format: date}
+                block_reason: {type: string}
+                reason: {type: string}
+      responses:
+        '200': {description: Сотрудник изменён}
+        '409': {description: Нельзя заблокировать или лишить роли последнего активного администратора}
+  /api/v2/admin/roles:
+    get:
+      tags: [admin]
+      summary: Справочник ролей и число активных сотрудников
+      responses:
+        '200': {description: Роли}
+  /api/v2/admin/roles/{code}:
+    patch:
+      tags: [admin]
+      summary: Изменение названия роли
+      parameters:
+        - {name: code, in: path, required: true, schema: {type: string, enum: [client, receiver, cutter, seamstress, storekeeper, admin]}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, required: [name], properties: {name: {type: string, maxLength: 100}}}
+      responses:
+        '200': {description: Роль изменена}
+        '404': {description: Роль не найдена}
+  /api/v2/admin/audit:
+    get:
+      tags: [admin]
+      summary: Журнал аудита изменений и событий входа
+      parameters:
+        - {name: entity, in: query, schema: {type: string}}
+        - {name: q, in: query, schema: {type: string}}
+        - {$ref: '#/components/parameters/Limit'}
+        - {$ref: '#/components/parameters/Offset'}
+      responses:
+        '200':
+          description: Записи аудита и total
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  items: {type: array, items: {type: object, additionalProperties: true}}
+                  total: {type: integer}
+                  limit: {type: integer}
+                  offset: {type: integer}
+  /api/v2/admin/materials:
+    get:
+      tags: [admin]
+      summary: Все материалы, включая неактивные
+      responses:
+        '200': {description: Материалы}
+    post:
+      tags: [admin]
+      summary: Создание материала
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, unit]
+              properties:
+                sku: {type: string}
+                name: {type: string}
+                unit: {type: string}
+                price: {type: [number, "null"], minimum: 0}
+                active: {type: boolean, default: true}
+      responses:
+        '201': {description: Материал создан}
+  /api/v2/admin/materials/{id}:
+    patch:
+      tags: [admin]
+      summary: Изменение материала
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, additionalProperties: true}
+      responses:
+        '200': {description: Материал изменён}
+  /api/v2/admin/orders/{id}/force:
+    post:
+      tags: [admin]
+      summary: Принудительное изменение статуса и назначений заказа
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status, reason]
+              properties:
+                status: {type: string}
+                reason: {type: string}
+                current_action: {type: string}
+                responsible_role_code: {type: string}
+                responsible_employee_id: {type: string, format: uuid}
+                cutter_id: {type: string, format: uuid}
+      responses:
+        '200': {description: Заказ изменён; действие записано с признаком forced}
+  /api/v2/admin/orders/{id}/force-final:
+    post:
+      tags: [admin]
+      summary: Принудительное назначение итоговой стоимости работ
+      parameters: [{$ref: '#/components/parameters/Id'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [amount, reason]
+              properties:
+                amount: {type: number, minimum: 0}
+                reason: {type: string}
+      responses:
+        '200': {description: Итог изменён; действие записано с признаком forced}
