@@ -286,6 +286,24 @@ bool _isIsoDate(String value) {
       two(d.day) == value.substring(8, 10);
 }
 
+/// Простой ограничитель частоты для учебного однопроцессного API.
+final Map<String, List<DateTime>> _rateBuckets = {};
+
+bool _rateLimited(String key, int max, Duration window) {
+  final now = DateTime.now();
+  final bucket = _rateBuckets.putIfAbsent(key, () => []);
+  bucket.removeWhere((t) => now.difference(t) > window);
+  if (bucket.length >= max) return true;
+  bucket.add(now);
+  if (_rateBuckets.length > 5000) {
+    _rateBuckets.removeWhere((_, v) {
+      v.removeWhere((t) => now.difference(t) > window);
+      return v.isEmpty;
+    });
+  }
+  return false;
+}
+
 class ApiV2 {
   final Db db;
   final String secret;
@@ -297,7 +315,7 @@ class ApiV2 {
     this.db, {
     required this.secret,
     required this.pdfFont,
-    this.smsDebug = true,
+    this.smsDebug = false,
     this.allowedOrigins = const [],
   });
 
@@ -385,6 +403,8 @@ class ApiV2 {
           return _error(409, 'Связанная запись не найдена');
         case '23514':
         case '22023':
+        case '22007':
+        case '22008':
         case '22P02':
           return _error(
               422, message.isEmpty ? 'Некорректные данные' : message);
@@ -528,6 +548,10 @@ class ApiV2 {
     if (phone.isEmpty) {
       throw V2Exception(422, 'Укажите номер телефона');
     }
+    if (_rateLimited('sms:$purpose:$phone', 5,
+        const Duration(minutes: 15))) {
+      throw V2Exception(429, 'Слишком много запросов кода. Повторите позже');
+    }
     return _public((s) async {
       final r = await s.execute(
         sql('''
@@ -645,6 +669,12 @@ class ApiV2 {
     final password = _trim(body['password']);
     if (rawLogin.isEmpty || password.isEmpty) {
       throw V2Exception(422, 'Введите логин или телефон и пароль');
+    }
+    final loginKey = RegExp(r'[0-9]').hasMatch(rawLogin)
+        ? _phoneNormalize(rawLogin)
+        : rawLogin.toLowerCase();
+    if (_rateLimited('login:$loginKey', 20, const Duration(minutes: 10))) {
+      throw V2Exception(429, 'Слишком много попыток входа. Повторите позже');
     }
     return _public((s) async {
       var r = await s.execute(
@@ -3911,7 +3941,11 @@ class ApiV2 {
         parameters: {'from': period.from, 'to': period.to},
       );
       final b = StringBuffer('number;client;status;total;paid;created_at\n');
-      String esc(String s) => '"${s.replaceAll('"', '""')}"';
+      String esc(String s) {
+        var v = s;
+        if (v.isNotEmpty && '=+-@\t\r'.contains(v[0])) v = "'$v";
+        return '"${v.replaceAll('"', '""')}"';
+      }
       for (final r in rows) {
         final m = r.toColumnMap();
         b.writeln([
@@ -4895,7 +4929,7 @@ Handler buildV2Handler(ApiV2 api) {
       };
 
   return Pipeline()
-      .addMiddleware(errors())
       .addMiddleware(cors())
+      .addMiddleware(errors())
       .addHandler(router.call);
 }

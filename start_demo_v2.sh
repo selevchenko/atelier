@@ -55,6 +55,14 @@ for f in 00_init.sql 01_schema.sql 02_helpers.sql 03_orders.sql \
   psql -v ON_ERROR_STOP=1 -q -d atelier_v2 -f "$f"
 done
 
+# API v2 подключается сервисной ролью atelier_app (не postgres).
+APP_DB_PASSWORD="${ATELIER_DB_PASSWORD:-$(openssl rand -hex 16)}"
+psql -v ON_ERROR_STOP=1 -q -d atelier_v2 -v app_pw="$APP_DB_PASSWORD" <<'SQL'
+ALTER ROLE atelier_app PASSWORD :'app_pw';
+SQL
+export ATELIER_DB_USER=atelier_app
+export ATELIER_DB_PASSWORD="$APP_DB_PASSWORD"
+
 # API v2.
 cd "$ROOT/server"
 DART_BIN="$(command -v dart || true)"
@@ -67,7 +75,14 @@ if [ -z "$DART_BIN" ]; then
 fi
 export HOME="$ROOT/_build/home"
 export PUB_CACHE="$ROOT/_build/pubcache"
-export ATELIER_JWT_SECRET="${ATELIER_JWT_SECRET:-dev-only-atelier-v2-secret-key-0123456789}"
+if [ -z "${ATELIER_JWT_SECRET:-}" ]; then
+  SECRET_FILE="$ROOT/_build/jwt_secret"
+  if [ ! -s "$SECRET_FILE" ]; then
+    ( umask 077; openssl rand -hex 32 > "$SECRET_FILE" )
+    chmod 600 "$SECRET_FILE"
+  fi
+  export ATELIER_JWT_SECRET="$(cat "$SECRET_FILE")"
+fi
 export ATELIER_PORT="${ATELIER_PORT:-8084}"
 export ATELIER_SMS_DEBUG=1
 export ATELIER_CORS_ORIGINS="http://127.0.0.1:8082,http://localhost:8082"
