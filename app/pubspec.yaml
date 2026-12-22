@@ -1,7 +1,7 @@
 name: atelier_app
 description: "Мобильное приложение «Ателье» — прототип по творческому проекту."
 publish_to: 'none'
-version: 2.0.0+2
+version: 2.0.0+3
 
 environment:
   sdk: ^3.14.3
