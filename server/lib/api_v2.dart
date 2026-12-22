@@ -2379,14 +2379,26 @@ class ApiV2 {
     return _authorized(req, (s, user) async {
       _requireRoles(user, [_roleReceiver, _roleStorekeeper, _roleAdmin]);
       final body = await _json(req);
-      final orderId = _trim(body['order_id']);
+      var orderId = _trim(body['order_id']);
+      final orderNumber = _trim(body['order_number']);
+      if (orderId.isEmpty && orderNumber.isNotEmpty) {
+        final resolved = await s.execute(
+          sql('''SELECT id::text AS id
+                   FROM atelier.customer_order
+                  WHERE number = @number:text'''),
+          parameters: {'number': orderNumber},
+        );
+        if (resolved.isEmpty) throw V2Exception(404, 'Заказ не найден');
+        orderId = resolved.first[0] as String;
+      }
       final name = _trim(body['name']);
       final unit = _trim(body['unit']);
       final qty = _num(body['quantity']);
       final key = _trim(
           req.headers['idempotency-key'] ?? body['idempotency_key']);
       if (orderId.isEmpty || name.isEmpty || unit.isEmpty || qty == null) {
-        throw V2Exception(422, 'Укажите заказ, материал, единицу и количество');
+        throw V2Exception(422,
+            'Укажите номер заказа, материал, единицу и количество');
       }
       final r = await s.execute(
         sql('''SELECT atelier.fn_create_new_material_request(

@@ -364,6 +364,225 @@ class _EmployeesScreenState extends ConsumerState<EmployeesScreen> {
     }
   }
 
+  Future<void> _edit(Map<String, dynamic> e) async {
+    final currentRoles = (e['roles'] as List? ?? [])
+        .map((r) => r.toString())
+        .toList();
+    final last = TextEditingController(text: e['last_name']?.toString() ?? '');
+    final first =
+        TextEditingController(text: e['first_name']?.toString() ?? '');
+    final patronymic =
+        TextEditingController(text: e['patronymic']?.toString() ?? '');
+    final phone = TextEditingController(text: e['phone']?.toString() ?? '');
+    final email = TextEditingController(text: e['email']?.toString() ?? '');
+    final blockReason =
+        TextEditingController(text: e['block_reason']?.toString() ?? '');
+    var role = currentRoles.isNotEmpty ? currentRoles.first : 'receiver';
+    var active = e['active'] == true;
+    String? blockedUntil =
+        e['blocked'] == true ? e['blocked_until']?.toString() : null;
+    final today = mskNow();
+    final todayDate = DateTime(today.year, today.month, today.day);
+
+    String showDate(String? value) {
+      if (value == null || value.isEmpty) return 'не задана';
+      final parts = value.split('-');
+      if (parts.length != 3) return value;
+      return '${parts[2]}.${parts[1]}.${parts[0]}';
+    }
+
+    final result = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: Text(e['name']?.toString() ?? 'Сотрудник'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                    controller: last,
+                    decoration: const InputDecoration(labelText: 'Фамилия *')),
+                const SizedBox(height: 8),
+                TextField(
+                    controller: first,
+                    decoration: const InputDecoration(labelText: 'Имя *')),
+                const SizedBox(height: 8),
+                TextField(
+                    controller: patronymic,
+                    decoration: const InputDecoration(labelText: 'Отчество')),
+                const SizedBox(height: 8),
+                TextField(
+                    controller: phone,
+                    decoration: const InputDecoration(labelText: 'Телефон *')),
+                const SizedBox(height: 8),
+                TextField(
+                    controller: email,
+                    decoration: const InputDecoration(labelText: 'Email')),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  value: role,
+                  decoration: const InputDecoration(labelText: 'Роль'),
+                  items: [
+                    for (final code in const [
+                      'receiver',
+                      'cutter',
+                      'seamstress',
+                      'storekeeper',
+                      'admin'
+                    ])
+                      DropdownMenuItem(
+                          value: code,
+                          child: Text(roleLabels[code] ?? code)),
+                  ],
+                  onChanged: (v) =>
+                      setLocal(() => role = v ?? 'receiver'),
+                ),
+                const SizedBox(height: 4),
+                SwitchListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: const Text('Активен'),
+                  subtitle: const Text(
+                      'Выключение — постоянная деактивация учётной записи'),
+                  value: active,
+                  onChanged: (v) {
+                    setLocal(() {
+                      active = v;
+                      if (!v) blockedUntil = null;
+                    });
+                  },
+                ),
+                if (active) ...[
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          blockedUntil == null
+                              ? 'Временная блокировка не задана'
+                              : 'Заблокирован по ${showDate(blockedUntil)}',
+                          style: Theme.of(ctx).textTheme.bodySmall,
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () async {
+                          final initial = blockedUntil == null
+                              ? todayDate
+                              : (DateTime.tryParse(blockedUntil!) ??
+                                  todayDate);
+                          final picked = await showDatePicker(
+                            context: ctx,
+                            initialDate:
+                                initial.isBefore(todayDate) ? todayDate : initial,
+                            firstDate: todayDate,
+                            lastDate: DateTime(todayDate.year + 2, 12, 31),
+                          );
+                          if (picked != null) {
+                            setLocal(() => blockedUntil = dateIso(picked));
+                          }
+                        },
+                        child: Text(blockedUntil == null
+                            ? 'Задать дату'
+                            : 'Изменить дату'),
+                      ),
+                      if (blockedUntil != null)
+                        IconButton(
+                          tooltip: 'Снять блокировку',
+                          onPressed: () => setLocal(() {
+                            blockedUntil = null;
+                            blockReason.clear();
+                          }),
+                          icon: const Icon(Icons.close_rounded),
+                        ),
+                    ],
+                  ),
+                  if (blockedUntil != null) ...[
+                    const SizedBox(height: 4),
+                    TextField(
+                      controller: blockReason,
+                      decoration: const InputDecoration(
+                          labelText: 'Причина блокировки *'),
+                    ),
+                  ],
+                ],
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Отмена')),
+            FilledButton(
+              onPressed: () {
+                if (active && blockedUntil != null &&
+                    blockReason.text.trim().isEmpty) {
+                  showMessage(context,
+                      'Укажите причину временной блокировки', error: true);
+                  return;
+                }
+                Navigator.pop(ctx, {
+                  'last_name': last.text.trim(),
+                  'first_name': first.text.trim(),
+                  'patronymic': patronymic.text.trim(),
+                  'phone': phone.text.trim(),
+                  'email': email.text.trim(),
+                  'role': role,
+                  'active': active,
+                  'blocked_until': active ? blockedUntil : null,
+                  'block_reason':
+                      active && blockedUntil != null ? blockReason.text.trim() : null,
+                  'reason': active && blockedUntil != null
+                      ? blockReason.text.trim()
+                      : '',
+                });
+              },
+              child: const Text('Сохранить'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (result == null || !mounted) return;
+
+    final date = DateTime.tryParse(result['blocked_until']?.toString() ?? '');
+    final willBlock = forBlock(result, date);
+    final oldIsCutter = currentRoles.contains('cutter');
+    if (oldIsCutter &&
+        (result['active'] != true ||
+            result['role'] != 'cutter' ||
+            willBlock)) {
+      final ok = await showConfirm(
+        context,
+        title: 'Отменить записи сотрудника?',
+        message: 'Все назначенные записи этого закройщика будут отменены, '
+            'заказы останутся в ожидании новой записи.',
+        confirmLabel: 'Сохранить',
+        destructive: true,
+      );
+      if (!ok || !mounted) return;
+    }
+    try {
+      await ref.read(apiProvider).updateEmployee(e['id'].toString(), result);
+      if (mounted) {
+        showMessage(context, 'Данные сотрудника сохранены');
+        _load();
+      }
+    } catch (err) {
+      if (mounted) {
+        showMessage(
+            context,
+            err is ApiError ? err.message : 'Не удалось сохранить сотрудника',
+            error: true);
+      }
+    }
+  }
+
+  bool forBlock(Map<String, dynamic> result, DateTime? date) {
+    if (result['active'] != true || date == null) return false;
+    return !date.isBefore(DateTime(
+        mskNow().year, mskNow().month, mskNow().day));
+  }
+
   @override
   Widget build(BuildContext context) {
     if (_loading) return const Scaffold(body: LoadingView());
@@ -394,6 +613,7 @@ class _EmployeesScreenState extends ConsumerState<EmployeesScreen> {
               Padding(
                 padding: const EdgeInsets.only(bottom: 8),
                 child: AppCard(
+                  onTap: () => _edit(e),
                   child: Row(
                     children: [
                       Expanded(
@@ -413,12 +633,31 @@ class _EmployeesScreenState extends ConsumerState<EmployeesScreen> {
                                     fontFamily: 'GolosText',
                                     fontSize: 12,
                                     color: p.muted)),
+                            if (e['blocked'] == true) ...[
+                              const SizedBox(height: 4),
+                              Text(
+                                'Временно заблокирован до ${fmtDateIso(e['blocked_until'])}: ${e['block_reason'] ?? ''}',
+                                style: TextStyle(
+                                    fontFamily: 'GolosText',
+                                    fontSize: 12,
+                                    color: p.red),
+                              ),
+                            ],
                           ],
                         ),
                       ),
                       StatusChip(
-                        status: e['account_active'] == true ? 'ready' : 'cancelled',
-                        label: e['account_active'] == true ? 'Активен' : 'Заблокирован',
+                        status: e['blocked'] == true ||
+                                e['active'] != true ||
+                                e['account_active'] != true
+                            ? 'cancelled'
+                            : 'ready',
+                        label: e['blocked'] == true
+                            ? 'Врем. блок'
+                            : (e['active'] != true ||
+                                    e['account_active'] != true
+                                ? 'Деактивирован'
+                                : 'Активен'),
                         small: true,
                       ),
                     ],
@@ -430,6 +669,172 @@ class _EmployeesScreenState extends ConsumerState<EmployeesScreen> {
       ),
     );
   }
+}
+
+class AdminAuditScreen extends ConsumerStatefulWidget {
+  const AdminAuditScreen({super.key});
+
+  @override
+  ConsumerState<AdminAuditScreen> createState() => _AdminAuditScreenState();
+}
+
+class _AdminAuditScreenState extends ConsumerState<AdminAuditScreen> {
+  final _search = TextEditingController();
+  List<Map<String, dynamic>> _items = [];
+  int _total = 0;
+  String _entity = '';
+  bool _loading = true;
+  bool _loadingMore = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load({bool more = false}) async {
+    if (more) {
+      setState(() => _loadingMore = true);
+    } else {
+      setState(() {
+        _loading = true;
+        _error = null;
+      });
+    }
+    try {
+      final data = await ref.read(apiProvider).getAdminAudit(query: {
+        'limit': '100',
+        'offset': more ? '${_items.length}' : '0',
+        if (_entity.isNotEmpty) 'entity': _entity,
+        if (_search.text.trim().isNotEmpty) 'q': _search.text.trim(),
+      });
+      if (!mounted) return;
+      final items = (data['items'] as List? ?? [])
+          .map((e) => Map<String, dynamic>.from(e as Map))
+          .toList();
+      setState(() {
+        _items = more ? [..._items, ...items] : items;
+        _total = asInt(data['total']);
+        _loading = false;
+        _loadingMore = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _loadingMore = false;
+        if (!more) {
+          _error = e is ApiError ? e.message : 'Не удалось загрузить аудит';
+        } else {
+          showMessage(context, 'Не удалось загрузить следующую порцию',
+              error: true);
+        }
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (_loading) return const Scaffold(body: LoadingView(label: 'Загрузка аудита…'));
+    if (_error != null) {
+      return Scaffold(
+          appBar: AppBar(title: const Text('Аудит')),
+          body: ErrorState(_error!, onRetry: _load));
+    }
+    final p = AppPalette.of(context);
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Аудит'),
+        actions: [
+          IconButton(
+            tooltip: 'Обновить',
+            onPressed: () => _load(),
+            icon: const Icon(Icons.refresh_rounded),
+          ),
+        ],
+      ),
+      body: RefreshIndicator(
+        onRefresh: () => _load(),
+        child: ListView(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
+          children: [
+            TextField(
+              controller: _search,
+              textInputAction: TextInputAction.search,
+              decoration: InputDecoration(
+                labelText: 'Поиск по объекту, номеру заказа, сотруднику, diff',
+                prefixIcon: const Icon(Icons.search_rounded),
+                suffixIcon: IconButton(
+                  tooltip: 'Очистить',
+                  onPressed: () {
+                    _search.clear();
+                    _load();
+                  },
+                  icon: const Icon(Icons.clear_rounded),
+                ),
+              ),
+              onSubmitted: (_) => _load(),
+            ),
+            const SizedBox(height: 10),
+            DropdownButtonFormField<String>(
+              value: _entity,
+              decoration: const InputDecoration(labelText: 'Объект'),
+              items: [
+                const DropdownMenuItem(value: '', child: Text('Все объекты')),
+                for (final entry in auditEntityLabels.entries)
+                  DropdownMenuItem(value: entry.key, child: Text(entry.value)),
+              ],
+              onChanged: (v) {
+                setState(() => _entity = v ?? '');
+                _load();
+              },
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Найдено: ${_total.toString()}. Показано: ${_items.length}.',
+                    style: Theme.of(context)
+                        .textTheme
+                        .bodySmall
+                        ?.copyWith(color: p.muted),
+                  ),
+                ),
+                TextButton(
+                  onPressed: _load,
+                  child: const Text('Применить'),
+                ),
+              ],
+            ),
+            if (_items.isEmpty)
+              const Padding(
+                padding: EdgeInsets.only(top: 50),
+                child: EmptyState(
+                  icon: Icons.fact_check_outlined,
+                  title: 'Событий нет',
+                  subtitle: 'Изменения появятся после действий пользователей',
+                ),
+              ),
+            ..._items.map(_eventCard),
+            if (_items.length < _total)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: SecondaryButton(
+                  label: _loadingMore ? 'Загрузка…' : 'Загрузить ещё',
+                  icon: Icons.expand_more_rounded,
+                  onPressed: _loadingMore ? null : () => _load(more: true),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _eventCard(Map<String, dynamic> e) =>
+      AuditEventCard(event: e);
 }
 
 class AdminCardsScreen extends ConsumerStatefulWidget {
@@ -961,9 +1366,9 @@ class _SchedulesScreenState extends ConsumerState<SchedulesScreen> {
   }
 
   Future<void> _create() async {
-    final from = TextEditingController(text: formatDateForApi(DateTime.now())!);
+    final from = TextEditingController(text: formatDateForApi(mskNow())!);
     final to = TextEditingController(
-        text: formatDateForApi(DateTime.now().add(const Duration(days: 14)))!);
+        text: formatDateForApi(mskNow().add(const Duration(days: 14)))!);
     final start = TextEditingController(text: '09:00');
     final end = TextEditingController(text: '18:00');
     final minutes = TextEditingController(text: '60');
@@ -1086,9 +1491,9 @@ class _SchedulesScreenState extends ConsumerState<SchedulesScreen> {
   }
 
   Future<void> _generate(Map<String, dynamic> s) async {
-    final from = TextEditingController(text: formatDateForApi(DateTime.now())!);
+    final from = TextEditingController(text: formatDateForApi(mskNow())!);
     final to = TextEditingController(
-        text: formatDateForApi(DateTime.now().add(const Duration(days: 14)))!);
+        text: formatDateForApi(mskNow().add(const Duration(days: 14)))!);
     final result = await showDialog<Map<String, String>>(
       context: context,
       builder: (ctx) => AlertDialog(

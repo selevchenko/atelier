@@ -166,6 +166,9 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
     final history = (m['history'] as List? ?? [])
         .map((e) => Map<String, dynamic>.from(e as Map))
         .toList();
+    final auditEvents = (m['audit_events'] as List? ?? [])
+        .map((e) => Map<String, dynamic>.from(e as Map))
+        .toList();
     final client = m['client'] is Map
         ? Map<String, dynamic>.from(m['client'] as Map)
         : null;
@@ -248,6 +251,12 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
         actionButtons.add(_outlined(
             'Отменить заказ', Icons.cancel_outlined, _cancelOrder,
             danger: true));
+      }
+      if (isAdmin) {
+        actionButtons.add(_outlined('Принудительный статус',
+            Icons.build_circle_outlined, () => _forceDialog(m)));
+        actionButtons.add(_outlined('Принудительный итог',
+            Icons.rule_rounded, () => _forceFinalDialog(totals)));
       }
     }
 
@@ -436,10 +445,232 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
               const SizedBox(height: 14),
               _history(context, history),
             ],
+            if (auditEvents.isNotEmpty) ...[
+              const SizedBox(height: 14),
+              const SectionTitle('Полная история изменений (аудит)'),
+              for (final event in auditEvents)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 8),
+                  child: AuditEventCard(event: event),
+                ),
+            ],
           ],
         ),
       ),
     );
+  }
+
+  Future<void> _forceDialog(Map<String, dynamic> m) async {
+    List<Map<String, dynamic>> employees;
+    try {
+      employees = await ref.read(apiProvider).getEmployees();
+    } catch (e) {
+      if (mounted) {
+        showMessage(context,
+            e is ApiError ? e.message : 'Не удалось загрузить сотрудников',
+            error: true);
+      }
+      return;
+    }
+    if (!mounted) return;
+    var status = m['status']?.toString() ?? 'created';
+    var action = m['current_action']?.toString() ?? 'none';
+    var role = m['responsible_role_code']?.toString() ?? 'receiver';
+    var responsibleEmployee =
+        m['responsible_employee_id']?.toString() ?? '';
+    var cutter = m['cutter_id']?.toString() ?? '';
+    final reason = TextEditingController();
+    final employeeIds = employees.map((e) => e['id'].toString()).toSet();
+    if (!employeeIds.contains(responsibleEmployee)) responsibleEmployee = '';
+    if (!employeeIds.contains(cutter)) cutter = '';
+    final result = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setLocal) => AlertDialog(
+          title: const Text('Принудительное изменение'),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Text(
+                    'Действие обходит обычные проверки статуса, оплаты и '
+                    'назначений. Оно будет сохранено в аудите с основанием.'),
+                const SizedBox(height: 12),
+                DropdownButtonFormField<String>(
+                  value: status,
+                  decoration: const InputDecoration(labelText: 'Статус'),
+                  items: [
+                    for (final entry in statusLabels.entries)
+                      DropdownMenuItem(
+                          value: entry.key, child: Text(entry.value)),
+                  ],
+                  onChanged: (v) => setLocal(() => status = v ?? status),
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  value: action,
+                  decoration: const InputDecoration(labelText: 'Текущее действие'),
+                  items: [
+                    for (final entry in actionLabels.entries)
+                      DropdownMenuItem(
+                          value: entry.key, child: Text(entry.value)),
+                  ],
+                  onChanged: (v) => setLocal(() => action = v ?? action),
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  value: role,
+                  decoration: const InputDecoration(
+                      labelText: 'Ответственная роль'),
+                  items: [
+                    for (final entry in roleLabels.entries)
+                      DropdownMenuItem(
+                          value: entry.key, child: Text(entry.value)),
+                  ],
+                  onChanged: (v) => setLocal(() => role = v ?? role),
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  value: responsibleEmployee,
+                  decoration: const InputDecoration(
+                      labelText: 'Ответственный сотрудник'),
+                  items: [
+                    const DropdownMenuItem(
+                        value: '', child: Text('Не назначен')),
+                    for (final e in employees)
+                      DropdownMenuItem(
+                          value: e['id'].toString(),
+                          child: Text(e['name']?.toString() ?? '')),
+                  ],
+                  onChanged: (v) => setLocal(
+                      () => responsibleEmployee = v ?? ''),
+                ),
+                const SizedBox(height: 8),
+                DropdownButtonFormField<String>(
+                  value: cutter,
+                  decoration:
+                      const InputDecoration(labelText: 'Закройщик'),
+                  items: [
+                    const DropdownMenuItem(
+                        value: '', child: Text('Без закройщика')),
+                    for (final e in employees)
+                      DropdownMenuItem(
+                          value: e['id'].toString(),
+                          child: Text(e['name']?.toString() ?? '')),
+                  ],
+                  onChanged: (v) => setLocal(() => cutter = v ?? ''),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  controller: reason,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                      labelText: 'Основание принудительного действия *'),
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Отмена')),
+            FilledButton(
+              onPressed: () {
+                if (reason.text.trim().isEmpty) {
+                  showMessage(context,
+                      'Укажите основание принудительного действия',
+                      error: true);
+                  return;
+                }
+                Navigator.pop(ctx, {
+                  'status': status,
+                  'current_action': action,
+                  'responsible_role_code': role,
+                  'responsible_employee_id':
+                      responsibleEmployee.isEmpty ? null : responsibleEmployee,
+                  'cutter_id': cutter.isEmpty ? null : cutter,
+                  'reason': reason.text.trim(),
+                });
+              },
+              child: const Text('Применить'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (result == null || !mounted) return;
+    await _run(() => ref
+        .read(apiProvider)
+        .forceOrder(widget.orderId, result));
+  }
+
+  Future<void> _forceFinalDialog(Map<String, dynamic> totals) async {
+    final amount = TextEditingController(
+        text: totals['final_work_price'] == null
+            ? ''
+            : quantityText(totals['final_work_price']));
+    final reason = TextEditingController();
+    final result = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Принудительно назначить итог'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                  'Стоимость работ может быть назначена на любом статусе и '
+                  'ниже внесённого аванса. Итог = материалы + эта сумма.'),
+              const SizedBox(height: 12),
+              TextField(
+                controller: amount,
+                keyboardType:
+                    const TextInputType.numberWithOptions(decimal: true),
+                decoration: const InputDecoration(
+                    labelText: 'Стоимость работ, ₽ *'),
+              ),
+              const SizedBox(height: 8),
+              TextField(
+                controller: reason,
+                maxLines: 2,
+                decoration: const InputDecoration(
+                    labelText: 'Основание принудительного действия *'),
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+              onPressed: () => Navigator.pop(ctx),
+              child: const Text('Отмена')),
+          FilledButton(
+            onPressed: () {
+              final value = asDoubleOrNull(amount.text);
+              if (value == null || value < 0) {
+                showMessage(context, 'Некорректная сумма', error: true);
+                return;
+              }
+              if (reason.text.trim().isEmpty) {
+                showMessage(context,
+                    'Укажите основание принудительного действия',
+                    error: true);
+                return;
+              }
+              Navigator.pop(ctx, {
+                'amount': value,
+                'reason': reason.text.trim(),
+              });
+            },
+            child: const Text('Применить'),
+          ),
+        ],
+      ),
+    );
+    if (result == null || !mounted) return;
+    await _run(() => ref
+        .read(apiProvider)
+        .forceFinal(widget.orderId, result));
   }
 
   Widget _outlined(String label, IconData icon, VoidCallback onTap,
