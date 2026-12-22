@@ -64,12 +64,10 @@ class _MeasurementScreenState extends ConsumerState<MeasurementScreen> {
       if (f['field_type'] == 'number') {
         values[id] = {
           'value_num': text.isEmpty ? null : asDoubleOrNull(text),
-          'note': null,
         };
       } else {
         values[id] = {
           'value_text': text.isEmpty ? null : text,
-          'note': null,
         };
       }
     }
