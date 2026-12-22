@@ -53,7 +53,7 @@ class _ClientsScreenState extends ConsumerState<ClientsScreen> {
     final patronymic = TextEditingController();
     final phone = TextEditingController();
     final email = TextEditingController();
-    bool consent = true;
+    bool consent = false;
     final result = await showDialog<Map<String, dynamic>>(
       context: context,
       builder: (ctx) => StatefulBuilder(

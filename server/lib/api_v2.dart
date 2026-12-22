@@ -276,6 +276,8 @@ String _mskToday() {
 bool _isBlockedUntil(String? blockedUntil) =>
     blockedUntil != null && blockedUntil.compareTo(_mskToday()) >= 0;
 
+DateTime _mskNow() => DateTime.now().toUtc().add(const Duration(hours: 3));
+
 bool _isIsoDate(String value) {
   if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(value)) return false;
   final d = DateTime.tryParse(value);
@@ -906,7 +908,7 @@ class ApiV2 {
                  description, approx_work_price, duration_days,
                  requires_measurement, active
             FROM atelier.card
-           WHERE id = @id:uuid
+           WHERE id = @id:uuid AND active
         '''),
         parameters: {'id': id},
       );
@@ -1026,7 +1028,7 @@ class ApiV2 {
       if (!RegExp(r'^\+?[0-9][0-9 ()-]{9,19}$').hasMatch(phone)) {
         throw V2Exception(422, 'Некорректный телефон');
       }
-      final consent = _boolValue(body['consent_pd'], true);
+      final consent = _boolValue(body['consent_pd'], false);
       final clientRes = await s.execute(
         sql('''
           INSERT INTO atelier.client
@@ -1317,7 +1319,17 @@ class ApiV2 {
       final requires = order.first[0] as bool;
       final values = _map(body['values']);
       final valuesJson = jsonEncode(values);
-      final note = _trim(body['note']);
+      var note = _trim(body['note']);
+      if (!body.containsKey('note')) {
+        final currentNote = await s.execute(
+          sql('''SELECT note FROM atelier.order_measurement
+                   WHERE order_id = @id:uuid'''),
+          parameters: {'id': id},
+        );
+        if (currentNote.isNotEmpty) {
+          note = (currentNote.first[0] as String?) ?? '';
+        }
+      }
       if (requires) {
         await s.execute(
           sql('''SELECT atelier.fn_save_measurements(
@@ -3505,17 +3517,24 @@ class ApiV2 {
 
   Future<void> _replaceCardDetails(
       Session s, String cardId, Map<String, dynamic> body) async {
-    await s.execute(
-      sql('DELETE FROM atelier.card_measurement_field WHERE card_id = @id:uuid'),
-      parameters: {'id': cardId},
-    );
-    await s.execute(
-      sql('DELETE FROM atelier.card_material_norm WHERE card_id = @id:uuid'),
-      parameters: {'id': cardId},
-    );
+    final hasFields = body.containsKey('fields');
+    final hasNorms = body.containsKey('norms');
+    if (hasFields) {
+      await s.execute(
+        sql('DELETE FROM atelier.card_measurement_field WHERE card_id = @id:uuid'),
+        parameters: {'id': cardId},
+      );
+    }
+    if (hasNorms) {
+      await s.execute(
+        sql('DELETE FROM atelier.card_material_norm WHERE card_id = @id:uuid'),
+        parameters: {'id': cardId},
+      );
+    }
     final fields = _list(body['fields']);
-    for (var i = 0; i < fields.length; i++) {
-      final f = _map(fields[i]);
+    if (hasFields) {
+      for (var i = 0; i < fields.length; i++) {
+        final f = _map(fields[i]);
       final name = _trim(f['name']);
       final type = _trim(f['field_type']) == 'text' ? 'text' : 'number';
       final unit = _trim(f['unit']);
@@ -3539,12 +3558,14 @@ class ApiV2 {
           'type': type,
           'required': _boolValue(f['required'], true),
           'sort': _int(f['sort_order']) ?? i + 1,
-        },
-      );
+          },
+        );
+      }
     }
     final norms = _list(body['norms']);
-    for (final n in norms) {
-      final norm = _map(n);
+    if (hasNorms) {
+      for (final n in norms) {
+        final norm = _map(n);
       final materialId = _trim(norm['material_id']);
       final qty = _num(norm['quantity']);
       if (materialId.isEmpty || qty == null || qty <= 0) continue;
@@ -3559,8 +3580,9 @@ class ApiV2 {
           'card': cardId,
           'material': materialId,
           'qty': qty,
-        },
-      );
+          },
+        );
+      }
     }
   }
 
@@ -3625,8 +3647,11 @@ class ApiV2 {
              SET code = COALESCE(NULLIF(@code:text, ''), code),
                  kind = COALESCE(NULLIF(@kind:text, '')::atelier.card_kind, kind),
                  name = COALESCE(NULLIF(@name:text, ''), name),
-                 category = NULLIF(@category:text, ''),
-                 description = NULLIF(@description:text, ''),
+                 category = CASE WHEN @has_category:boolean
+                                 THEN NULLIF(@category:text, '') ELSE category END,
+                 description = CASE WHEN @has_description:boolean
+                                    THEN NULLIF(@description:text, '')
+                                    ELSE description END,
                  approx_work_price = COALESCE(@price:numeric, approx_work_price),
                  duration_days = COALESCE(@duration:int4, duration_days),
                  requires_measurement = COALESCE(@requires:boolean,
@@ -3642,6 +3667,8 @@ class ApiV2 {
           'name': _trim(body['name']),
           'category': _trim(body['category']),
           'description': _trim(body['description']),
+          'has_category': body.containsKey('category'),
+          'has_description': body.containsKey('description'),
           'price': _num(body['approx_work_price']),
           'duration': _int(body['duration_days']),
           'requires': body['requires_measurement'] is bool
@@ -3848,7 +3875,7 @@ class ApiV2 {
 
   // ------------------------------------------------------------- reports
   ({String from, String to}) _period(Request req) {
-    final now = DateTime.now();
+    final now = _mskNow();
     final first = DateTime(now.year, now.month, 1);
     String fmt(DateTime d) =>
         '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
