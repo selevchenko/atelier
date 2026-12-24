@@ -1,39 +1,28 @@
-# Build and local caches
+# Локальные сборочные каталоги и SDK
 _build/
 _backup/
-.dart_tool/
+app/build/
+app/.dart_tool/
+server/.dart_tool/
 **/.dart_tool/
+**/.gradle/
 **/build/
-.buildlog/
-.flutter-plugins-dependencies
-.flutter-plugins
 
-# IDE
-.idea/
-*.iml
-*.ipr
-*.iws
-
-# Android local files
-app/android/.gradle/
-app/android/.kotlin/
-app/android/local.properties
-app/android/app/src/main/java/io/flutter/plugins/GeneratedPluginRegistrant.java
-
-# Secrets and local environment
-.env
-.env.*
-*.jks
-*.keystore
-
-# Logs and temporary files
+# Артефакты и временные файлы
+*.apk
+*.aab
 *.log
 *.tmp
 *.swp
+*.iml
+.~lock.*
 .DS_Store
+.flutter-plugins-dependencies
+tests/ui/node_modules/
 __pycache__/
 *.pyc
 
-# Release binaries live in GitHub Releases
-*.apk
-*.aab
+# Секреты и локальные настройки
+.env
+.env.*
+!.env.example

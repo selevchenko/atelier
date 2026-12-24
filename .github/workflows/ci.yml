@@ -28,7 +28,7 @@ jobs:
         run: flutter test
 
   server:
-    name: API v2 analysis and smoke test
+    name: API v2 analysis and tests
     runs-on: ubuntu-latest
     services:
       postgres:
@@ -65,6 +65,8 @@ jobs:
           sdk: "3.14.3"
       - name: Install PostgreSQL client
         run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Install test YAML parser
+        run: python3 -m pip install --user pyyaml
       - name: Apply schema and seed
         run: |
           for f in 00_init.sql 01_schema.sql 02_helpers.sql 03_orders.sql \
@@ -93,6 +95,8 @@ jobs:
           done
           cat "$RUNNER_TEMP/api_v2.log"
           exit 1
+      - name: Run defense API tests
+        run: python3 tests/defense/run.py --base http://127.0.0.1:8084 --log "$RUNNER_TEMP/api_v2.log"
       - name: Run API v2 smoke test
         run: python3 tests/api_v2.py --base http://127.0.0.1:8084
       - name: Stop API v2
