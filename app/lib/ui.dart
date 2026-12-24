@@ -1,3 +1,5 @@
+/// Общие виджеты, баннеры, состояния и форматирование.
+library;
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -5,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'models.dart';
 import 'theme.dart';
 
+/// Текстовый логотип «Ателье».
 class Wordmark extends StatelessWidget {
   final bool compact;
   const Wordmark({super.key, this.compact = false});
@@ -37,6 +40,7 @@ class Wordmark extends StatelessWidget {
   }
 }
 
+/// Базовая карточка с отступами, фоном и тенью.
 class AppCard extends StatelessWidget {
   final Widget child;
   final EdgeInsets padding;
@@ -78,6 +82,7 @@ class AppCard extends StatelessWidget {
   }
 }
 
+/// Основная кнопка действия с состоянием загрузки и блокировкой.
 class PrimaryButton extends StatelessWidget {
   final String label;
   final VoidCallback? onPressed;
@@ -124,6 +129,7 @@ class PrimaryButton extends StatelessWidget {
   }
 }
 
+/// Второстепенная кнопка действия.
 class SecondaryButton extends StatelessWidget {
   final String label;
   final VoidCallback? onPressed;
@@ -167,6 +173,7 @@ class SecondaryButton extends StatelessWidget {
   }
 }
 
+/// Заголовок раздела формы или экрана.
 class SectionTitle extends StatelessWidget {
   final String text;
   final Widget? trailing;
@@ -219,6 +226,7 @@ Color statusColor(BuildContext context, String? status) {
   };
 }
 
+/// Цветной чип статуса заказа, записи или закупки.
 class StatusChip extends StatelessWidget {
   final String? status;
   final String? label;
@@ -266,6 +274,7 @@ class StatusChip extends StatelessWidget {
   }
 }
 
+/// Строка «подпись — значение» для карточек и деталей.
 class InfoRow extends StatelessWidget {
   final String label;
   final String value;
@@ -304,6 +313,7 @@ class InfoRow extends StatelessWidget {
   }
 }
 
+/// Заглушка пустого списка с пояснением.
 class EmptyState extends StatelessWidget {
   final IconData icon;
   final String title;
@@ -347,6 +357,7 @@ class EmptyState extends StatelessWidget {
   }
 }
 
+/// Индикатор загрузки экрана или блока.
 class LoadingView extends StatelessWidget {
   final String? label;
   const LoadingView({super.key, this.label});
@@ -378,6 +389,7 @@ class LoadingView extends StatelessWidget {
   }
 }
 
+/// Блок ошибки с текстом и кнопкой повтора.
 class ErrorState extends StatelessWidget {
   final String message;
   final VoidCallback? onRetry;
@@ -416,6 +428,7 @@ class ErrorState extends StatelessWidget {
   }
 }
 
+/// Баннер офлайн-режима с временем последнего кэша.
 class OfflineBanner extends StatelessWidget {
   final DateTime? updatedAt;
   final VoidCallback? onRetry;
@@ -463,6 +476,7 @@ class OfflineBanner extends StatelessWidget {
   }
 }
 
+/// Карточка набора пар «ключ — значение».
 class KeyValueCard extends StatelessWidget {
   final List<InfoRow> rows;
   final Widget? child;
@@ -556,6 +570,7 @@ String? formatDateForApi(DateTime? d) {
 }
 
 
+/// Карточка события аудита с diff и раскрытием подробностей.
 class AuditEventCard extends StatelessWidget {
   final Map<String, dynamic> event;
   const AuditEventCard({super.key, required this.event});

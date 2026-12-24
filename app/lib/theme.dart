@@ -1,5 +1,8 @@
+/// Палитра, типографика и темы Material 3.
+library;
 import 'package:flutter/material.dart';
 
+/// Палитра светлой и тёмной темы приложения.
 class AppPalette extends ThemeExtension<AppPalette> {
   final Color paper;
   final Color surface;

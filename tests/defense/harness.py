@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import os
 import re
+import subprocess
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -81,13 +83,13 @@ class Context:
         return self.request("PUT", path, token=token, body=body, expected=expected)
 
     def expect_error(self, status: int, method: str, path: str, token=None,
-                     body=None, key=None) -> None:
+                     body=None, key=None):
         try:
             self._request(method, path, token, body, key)
         except ApiError as e:
             if e.status != status:
                 raise AssertionError(f"{method} {path}: ожидали {status}, получили {e.status}: {e.body}")
-            return
+            return e
         raise AssertionError(f"{method} {path}: ожидали ошибку {status}, но запрос прошёл")
 
     def login(self, login_name: str, password: str, label: str | None = None):
@@ -132,3 +134,16 @@ def route_coverage(openapi: Path, log: Path) -> tuple[int, int, list[str]]:
                     break
     missing = [f"{m} {p}" for m, p, _ in templates if (m, p) not in seen]
     return len(seen), len(templates), missing
+
+
+def sql(query: str) -> str:
+    """Выполнить SQL на тестовой БД (нужны PGHOST/PGPORT/PGUSER/PGDATABASE)."""
+    db = os.environ.get("PGDATABASE") or os.environ.get("ATELIER_DB_NAME")
+    cmd = ["psql", "-X", "-q", "-At", "-F", "\t", "-v", "ON_ERROR_STOP=1"]
+    if db:
+        cmd += ["-d", db]
+    cmd += ["-c", query]
+    p = subprocess.run(cmd, text=True, capture_output=True, timeout=30)
+    if p.returncode != 0:
+        raise RuntimeError(f"psql failed: {p.stderr.strip()}")
+    return p.stdout.strip()

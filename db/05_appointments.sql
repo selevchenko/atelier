@@ -172,6 +172,17 @@ BEGIN
         RAISE EXCEPTION 'Слот принадлежит не закройщику'
             USING ERRCODE = '22023';
     END IF;
+    IF v_slot.starts_at <= now()
+       OR (v_slot.starts_at AT TIME ZONE 'Europe/Moscow')::date
+          > (fn_msk_today() + interval '1 month')::date THEN
+        RAISE EXCEPTION
+            'Запись возможна с % по %; выбранный слот — %',
+            to_char(fn_msk_today(), 'DD.MM.YYYY'),
+            to_char((fn_msk_today() + interval '1 month')::date, 'DD.MM.YYYY'),
+            to_char(v_slot.starts_at AT TIME ZONE 'Europe/Moscow',
+                    'DD.MM.YYYY HH24:MI')
+            USING ERRCODE = '22023';
+    END IF;
 
     v_effective := fn_effective_cutter(v_client_id, p_order_id);
     IF v_effective IS NOT NULL AND v_effective <> v_slot.cutter_id THEN

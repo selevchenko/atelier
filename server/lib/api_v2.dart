@@ -1,3 +1,5 @@
+/// REST API v2: маршруты, аутентификация, роли, бизнес-операции и отчёты.
+library;
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -103,12 +105,14 @@ const _ttl = Duration(hours: 8);
 const _smsTtl = Duration(minutes: 5);
 const _smsAttempts = 5;
 
+/// Исключение REST API v2 с HTTP-статусом и сообщением.
 class V2Exception implements Exception {
   final int status;
   final String message;
   V2Exception(this.status, this.message);
 }
 
+/// Пользователь API: аккаунт, роли, клиент/сотрудник, телефон, блокировка и сессия.
 class V2User {
   final String id;
   final String login;
@@ -148,8 +152,10 @@ class V2User {
   bool get isActivated => activatedAt != null;
   bool get isTemporarilyBlocked => employeeId != null && _isBlockedUntil(blockedUntil);
 
+  /// Обработчик REST API v2: hasAnyRole.
   bool hasAnyRole(List<String> codes) => roles.any(codes.contains);
 
+  /// Обработчик REST API v2: toJson.
   Map<String, dynamic> toJson() => {
         'id': id,
         'login': login,
@@ -167,6 +173,7 @@ class V2User {
       };
 }
 
+/// Разобранные claims JWT: subject, jti, срок и роль.
 class _Claims {
   final String accountId;
   final String sessionId;
@@ -240,6 +247,7 @@ List<dynamic> _list(Object? value) {
 String _trim(Object? value) => value?.toString().trim() ?? '';
 
 String _fio(Map<String, dynamic> row, String prefix) {
+  /// Обработчик REST API v2: key.
   String key(String name) => prefix.isEmpty ? name : '${prefix}_$name';
   final parts = [
     row[key('last_name')],
@@ -269,6 +277,7 @@ String _intString(Object? value) {
 /// Текущая календарная дата в европейской части России (UTC+3).
 String _mskToday() {
   final msk = DateTime.now().toUtc().add(const Duration(hours: 3));
+  /// Обработчик REST API v2: two.
   String two(int v) => v.toString().padLeft(2, '0');
   return '${msk.year.toString().padLeft(4, '0')}-${two(msk.month)}-${two(msk.day)}';
 }
@@ -298,6 +307,7 @@ bool _isIsoDate(String value) {
   if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(value)) return false;
   final d = DateTime.tryParse(value);
   if (d == null) return false;
+  /// Обработчик REST API v2: two.
   String two(int v) => v.toString().padLeft(2, '0');
   return d.year.toString().padLeft(4, '0') == value.substring(0, 4) &&
       two(d.month) == value.substring(5, 7) &&
@@ -322,6 +332,7 @@ bool _rateLimited(String key, int max, Duration window) {
   return false;
 }
 
+/// REST API v2: обработчики маршрутов, аутентификация, роли, идемпотентность, отчёты и аудит.
 class ApiV2 {
   final Db db;
   final String secret;
@@ -572,7 +583,7 @@ class ApiV2 {
     final body = await _json(req);
     final phone = _phoneNormalize(_trim(body['phone']));
     if (phone.isEmpty) {
-      throw V2Exception(422, 'Укажите номер телефона');
+      throw V2Exception(422, 'Укажите телефон в формате +7 999 000-00-01.');
     }
     if (_rateLimited('sms:$purpose:$phone', 5,
         const Duration(minutes: 15))) {
@@ -661,7 +672,7 @@ class ApiV2 {
       parameters: {'account': accountId, 'purpose': purpose},
     );
     if (r.isEmpty) {
-      return (ok: false, error: 'Код истёк или не запрашивался');
+      return (ok: false, error: 'Срок действия кода истёк или код не запрашивался. Запросите новый код.');
     }
     final row = r.first.toColumnMap();
     final attempts = row['attempts'] as int;
@@ -681,7 +692,7 @@ class ApiV2 {
                 WHERE id = @id:uuid'''),
         parameters: {'id': row['id']},
       );
-      return (ok: false, error: 'Неверный код');
+      return (ok: false, error: 'Код подтверждения неверный. Проверьте 4 цифры из SMS и срок действия кода.');
     }
     await s.execute(
       sql('''UPDATE atelier.sms_code
@@ -692,6 +703,7 @@ class ApiV2 {
     return (ok: true, error: null);
   }
 
+  /// Обработчик REST API v2: health.
   Future<Response> health(Request req) async {
     try {
       await db.tx('', (s) async {
@@ -705,12 +717,13 @@ class ApiV2 {
   }
 
   // ------------------------------------------------------------- auth routes
+  /// Обработчик REST API v2: login.
   Future<Response> login(Request req) async {
     final body = await _json(req);
     final rawLogin = _trim(body['login'] ?? body['phone']);
     final password = _trim(body['password']);
     if (rawLogin.isEmpty || password.isEmpty) {
-      throw V2Exception(422, 'Введите логин или телефон и пароль');
+      throw V2Exception(422, 'Укажите телефон или логин и пароль. Поля не могут быть пустыми.');
     }
     final loginKey = RegExp(r'[0-9]').hasMatch(rawLogin)
         ? _phoneNormalize(rawLogin)
@@ -749,7 +762,7 @@ class ApiV2 {
         }
       }
       if (r.isEmpty) {
-        throw V2Exception(401, 'Неверный логин или пароль');
+        throw V2Exception(401, 'Телефон/логин или пароль указаны неверно. Проверьте раскладку и регистр.');
       }
       final row = r.first.toColumnMap();
       final hash = row['password_hash'] as String?;
@@ -758,7 +771,7 @@ class ApiV2 {
           throw V2Exception(403,
               'Аккаунт не активирован. Запросите SMS-код');
         }
-        throw V2Exception(401, 'Неверный логин или пароль');
+        throw V2Exception(401, 'Телефон/логин или пароль указаны неверно. Проверьте раскладку и регистр.');
       }
       bool ok;
       try {
@@ -767,7 +780,7 @@ class ApiV2 {
         ok = false;
       }
       if (!ok) {
-        throw V2Exception(401, 'Неверный логин или пароль');
+        throw V2Exception(401, 'Телефон/логин или пароль указаны неверно. Проверьте раскладку и регистр.');
       }
       await s.execute(sql('''
         DELETE FROM atelier.session
@@ -799,12 +812,14 @@ class ApiV2 {
     });
   }
 
+  /// Обработчик REST API v2: me.
   Future<Response> me(Request req) {
     return _authorized(req, (s, user) async {
       return jsonResponse({'account': user.toJson()});
     });
   }
 
+  /// Обработчик REST API v2: logout.
   Future<Response> logout(Request req) {
     return _authorized(req, (s, user) async {
       await s.execute(
@@ -818,18 +833,21 @@ class ApiV2 {
     });
   }
 
+  /// Обработчик REST API v2: requestActivation.
   Future<Response> requestActivation(Request req) => _sendCode(req, 'activation');
 
+  /// Обработчик REST API v2: requestPasswordReset.
   Future<Response> requestPasswordReset(Request req) =>
       _sendCode(req, 'password_reset');
 
+  /// Обработчик REST API v2: confirmActivation.
   Future<Response> confirmActivation(Request req) async {
     final body = await _json(req);
     final phone = _phoneNormalize(_trim(body['phone']));
     final code = _trim(body['code']);
     final password = _trim(body['password']);
     if (phone.isEmpty || code.isEmpty) {
-      throw V2Exception(422, 'Укажите телефон и код');
+      throw V2Exception(422, 'Укажите телефон и код подтверждения из SMS.');
     }
     if (password.length < 8) {
       throw V2Exception(422, 'Пароль должен быть не короче 8 символов');
@@ -857,7 +875,7 @@ class ApiV2 {
 
       final check = await _checkSmsCode(s, accountId, 'activation', code);
       if (!check.ok) {
-        return _error(422, check.error ?? 'Неверный код');
+        return _error(422, check.error ?? 'Код подтверждения неверный. Проверьте 4 цифры из SMS и срок действия кода.');
       }
 
       final hash = BCrypt.hashpw(password, BCrypt.gensalt(logRounds: 10));
@@ -876,13 +894,14 @@ class ApiV2 {
     });
   }
 
+  /// Обработчик REST API v2: confirmPasswordReset.
   Future<Response> confirmPasswordReset(Request req) async {
     final body = await _json(req);
     final phone = _phoneNormalize(_trim(body['phone']));
     final code = _trim(body['code']);
     final password = _trim(body['password']);
     if (phone.isEmpty || code.isEmpty) {
-      throw V2Exception(422, 'Укажите телефон и код');
+      throw V2Exception(422, 'Укажите телефон и код подтверждения из SMS.');
     }
     if (password.length < 8) {
       throw V2Exception(422, 'Пароль должен быть не короче 8 символов');
@@ -907,7 +926,7 @@ class ApiV2 {
       }
       final check = await _checkSmsCode(s, accountId, 'password_reset', code);
       if (!check.ok) {
-        return _error(422, check.error ?? 'Неверный код');
+        return _error(422, check.error ?? 'Код подтверждения неверный. Проверьте 4 цифры из SMS и срок действия кода.');
       }
       final hash = BCrypt.hashpw(password, BCrypt.gensalt(logRounds: 10));
       await s.execute(
@@ -929,6 +948,7 @@ class ApiV2 {
   }
 
   // ------------------------------------------------------------- catalog
+  /// Обработчик REST API v2: catalog.
   Future<Response> catalog(Request req) {
     return _public((s) async {
       final r = await s.execute(sql('''
@@ -948,6 +968,7 @@ class ApiV2 {
     });
   }
 
+  /// Обработчик REST API v2: catalogCard.
   Future<Response> catalogCard(Request req, String id) {
     return _public((s) async {
       final r = await s.execute(
@@ -1019,6 +1040,7 @@ class ApiV2 {
       };
 
   // ------------------------------------------------------------- clients
+  /// Обработчик REST API v2: clients.
   Future<Response> clients(Request req) {
     return _authorized(req, (s, user) async {
       _requireRoles(user, [_roleReceiver, _roleAdmin]);
@@ -1070,6 +1092,7 @@ class ApiV2 {
     });
   }
 
+  /// Обработчик REST API v2: createClient.
   Future<Response> createClient(Request req) {
     return _authorized(req, (s, user) async {
       _requireRoles(user, [_roleReceiver, _roleAdmin]);
@@ -1083,7 +1106,7 @@ class ApiV2 {
         throw V2Exception(422, 'Укажите фамилию, имя и телефон');
       }
       if (!RegExp(r'^\+?[0-9][0-9 ()-]{9,19}$').hasMatch(phone)) {
-        throw V2Exception(422, 'Некорректный телефон');
+        throw V2Exception(422, 'Телефон должен быть в формате +7 999 000-00-01.');
       }
       final consent = _boolValue(body['consent_pd'], false);
       final clientRes = await s.execute(
@@ -1150,6 +1173,7 @@ class ApiV2 {
   }
 
   // ------------------------------------------------------------- orders
+  /// Обработчик REST API v2: listOrders.
   Future<Response> listOrders(Request req) {
     return _authorized(req, (s, user) async {
       if (user.hasAnyRole([_roleStorekeeper]) && !user.isAdmin) {
@@ -1295,12 +1319,14 @@ class ApiV2 {
     });
   }
 
+  /// Обработчик REST API v2: orderDetail.
   Future<Response> orderDetail(Request req, String id) {
     return _authorized(req, (s, user) async {
       return jsonResponse(await _loadOrderDetail(s, user, id));
     });
   }
 
+  /// Обработчик REST API v2: createOrder.
   Future<Response> createOrder(Request req) {
     return _authorized(req, (s, user) async {
       _requireRoles(user, [_roleReceiver, _roleAdmin]);
@@ -1353,6 +1379,7 @@ class ApiV2 {
     });
   }
 
+  /// Обработчик REST API v2: cancelOrder.
   Future<Response> cancelOrder(Request req, String id) {
     return _authorized(req, (s, user) async {
       final body = await _json(req);
@@ -1365,6 +1392,7 @@ class ApiV2 {
     });
   }
 
+  /// Обработчик REST API v2: orderAction.
   Future<Response> orderAction(Request req, String id) {
     return _authorized(req, (s, user) async {
       final body = await _json(req);
@@ -1382,6 +1410,7 @@ class ApiV2 {
     });
   }
 
+  /// Обработчик REST API v2: saveMeasurements.
   Future<Response> saveMeasurements(Request req, String id) {
     return _authorized(req, (s, user) async {
       final body = await _json(req);
@@ -1423,6 +1452,7 @@ class ApiV2 {
     });
   }
 
+  /// Обработчик REST API v2: addNote.
   Future<Response> addNote(Request req, String id) {
     return _authorized(req, (s, user) async {
       final body = await _json(req);
@@ -1436,6 +1466,7 @@ class ApiV2 {
     });
   }
 
+  /// Обработчик REST API v2: registerPayment.
   Future<Response> registerPayment(Request req, String id) {
     return _authorized(req, (s, user) async {
       final body = await _json(req);
@@ -1463,6 +1494,7 @@ class ApiV2 {
     });
   }
 
+  /// Обработчик REST API v2: setFinalWork.
   Future<Response> setFinalWork(Request req, String id) {
     return _authorized(req, (s, user) async {
       final body = await _json(req);
@@ -1492,6 +1524,7 @@ class ApiV2 {
     });
   }
 
+  /// Обработчик REST API v2: issueOrder.
   Future<Response> issueOrder(Request req, String id) {
     return _authorized(req, (s, user) async {
       await s.execute(
@@ -1502,6 +1535,7 @@ class ApiV2 {
     });
   }
 
+  /// Обработчик REST API v2: workOrder.
   Future<Response> workOrder(Request req, String id) {
     return _authorized(req, (s, user) async {
       final detail = await _loadOrderDetail(s, user, id);
@@ -1711,6 +1745,7 @@ class ApiV2 {
       );
 
   // ------------------------------------------------------------- appointments
+  /// Обработчик REST API v2: slots.
   Future<Response> slots(Request req) {
     return _authorized(req, (s, user) async {
       _requireRoles(user, [_roleClient, _roleReceiver, _roleAdmin]);
@@ -1758,6 +1793,9 @@ class ApiV2 {
             JOIN atelier.employee e ON e.id = sl.cutter_id
            WHERE sl.status = 'free'
              AND sl.starts_at > now()
+             AND (sl.starts_at AT TIME ZONE 'Europe/Moscow')::date
+                 BETWEEN atelier.fn_msk_today()
+                     AND (atelier.fn_msk_today() + interval '1 month')::date
              AND atelier.fn_employee_has_role(sl.cutter_id, 'cutter')
              AND (NULLIF(@cutter:text, '') IS NULL
                   OR sl.cutter_id = @cutter:text::uuid)
@@ -1789,6 +1827,7 @@ class ApiV2 {
     });
   }
 
+  /// Обработчик REST API v2: bookAppointment.
   Future<Response> bookAppointment(Request req) {
     return _authorized(req, (s, user) async {
       _requireRoles(user, [_roleClient, _roleReceiver, _roleAdmin]);
@@ -1799,7 +1838,7 @@ class ApiV2 {
       final key = _trim(
           req.headers['idempotency-key'] ?? body['idempotency_key']);
       if (orderId.isEmpty || slotId.isEmpty) {
-        throw V2Exception(422, 'Укажите заказ и слот');
+        throw V2Exception(422, 'Выберите заказ и свободный слот для записи.');
       }
       var existed = false;
       if (key.isNotEmpty) {
@@ -1838,6 +1877,7 @@ class ApiV2 {
     });
   }
 
+  /// Обработчик REST API v2: appointments.
   Future<Response> appointments(Request req) {
     return _authorized(req, (s, user) async {
       _requireRoles(user, [
@@ -1966,6 +2006,7 @@ class ApiV2 {
     return (r.first[0] as String?) ?? '';
   }
 
+  /// Обработчик REST API v2: cancelAppointment.
   Future<Response> cancelAppointment(Request req, String id) {
     return _authorized(req, (s, user) async {
       final info = await _appointmentInfo(s, user, id);
@@ -1995,6 +2036,7 @@ class ApiV2 {
     });
   }
 
+  /// Обработчик REST API v2: noShowAppointment.
   Future<Response> noShowAppointment(Request req, String id) {
     return _authorized(req, (s, user) async {
       final info = await _appointmentInfo(s, user, id);
@@ -2015,6 +2057,7 @@ class ApiV2 {
     });
   }
 
+  /// Обработчик REST API v2: completeAppointment.
   Future<Response> completeAppointment(Request req, String id) {
     return _authorized(req, (s, user) async {
       final info = await _appointmentInfo(s, user, id);
@@ -2026,6 +2069,7 @@ class ApiV2 {
     });
   }
 
+  /// Обработчик REST API v2: rescheduleAppointment.
   Future<Response> rescheduleAppointment(Request req, String id) {
     return _authorized(req, (s, user) async {
       final info = await _appointmentInfo(s, user, id);
@@ -2033,7 +2077,7 @@ class ApiV2 {
       final newSlot = _trim(body['slot_id']);
       final key = _trim(
           req.headers['idempotency-key'] ?? body['idempotency_key']);
-      if (newSlot.isEmpty) throw V2Exception(422, 'Выберите новый слот');
+      if (newSlot.isEmpty) throw V2Exception(422, 'Выберите новый свободный слот для переноса записи.');
       if (key.isNotEmpty) {
         final existing = await s.execute(
           sql('''SELECT id::text AS id, order_id::text AS order_id,
@@ -2073,6 +2117,7 @@ class ApiV2 {
     });
   }
 
+  /// Обработчик REST API v2: schedules.
   Future<Response> schedules(Request req) {
     return _authorized(req, (s, user) async {
       _requireRoles(user, [_roleAdmin]);
@@ -2108,6 +2153,7 @@ class ApiV2 {
     });
   }
 
+  /// Обработчик REST API v2: createSchedule.
   Future<Response> createSchedule(Request req) {
     return _authorized(req, (s, user) async {
       _requireRoles(user, [_roleAdmin]);
@@ -2122,7 +2168,7 @@ class ApiV2 {
       final generateSlotFlag = body['generate_slots'] == true;
       if (employeeId.isEmpty || weekday == null ||
           start.isEmpty || end.isEmpty || from.isEmpty) {
-        throw V2Exception(422, 'Заполните сотрудника, день, время и дату');
+        throw V2Exception(422, 'Выберите сотрудника, день недели, время начала/окончания и дату начала графика.');
       }
       if (generateSlotFlag && to.isEmpty) {
         throw V2Exception(422, 'Укажите дату окончания графика');
@@ -2174,6 +2220,7 @@ class ApiV2 {
     });
   }
 
+  /// Обработчик REST API v2: generateSlots.
   Future<Response> generateSlots(Request req, String id) {
     return _authorized(req, (s, user) async {
       _requireRoles(user, [_roleAdmin]);
@@ -2206,6 +2253,7 @@ class ApiV2 {
         'active': m['active'],
       };
 
+  /// Обработчик REST API v2: materials.
   Future<Response> materials(Request req) {
     return _authorized(req, (s, user) async {
       _requireRoles(user, [
@@ -2242,6 +2290,7 @@ class ApiV2 {
     return _materialJson(r.first.toColumnMap());
   }
 
+  /// Обработчик REST API v2: adminMaterials.
   Future<Response> adminMaterials(Request req) {
     return _authorized(req, (s, user) async {
       _requireRoles(user, [_roleAdmin]);
@@ -2258,6 +2307,7 @@ class ApiV2 {
     });
   }
 
+  /// Обработчик REST API v2: createMaterial.
   Future<Response> createMaterial(Request req) {
     return _authorized(req, (s, user) async {
       _requireRoles(user, [_roleAdmin]);
@@ -2305,6 +2355,7 @@ class ApiV2 {
     });
   }
 
+  /// Обработчик REST API v2: updateMaterial.
   Future<Response> updateMaterial(Request req, String id) {
     return _authorized(req, (s, user) async {
       _requireRoles(user, [_roleAdmin]);
@@ -2371,6 +2422,7 @@ class ApiV2 {
     });
   }
 
+  /// Обработчик REST API v2: materialJournal.
   Future<Response> materialJournal(Request req) {
     return _authorized(req, (s, user) async {
       _requireRoles(user, [_roleStorekeeper, _roleAdmin]);
@@ -2419,6 +2471,7 @@ class ApiV2 {
     });
   }
 
+  /// Обработчик REST API v2: stockAdd.
   Future<Response> stockAdd(Request req, String id) {
     return _authorized(req, (s, user) async {
       _requireRoles(user, [_roleStorekeeper, _roleAdmin]);
@@ -2446,6 +2499,7 @@ class ApiV2 {
     });
   }
 
+  /// Обработчик REST API v2: stockAdjust.
   Future<Response> stockAdjust(Request req, String id) {
     return _authorized(req, (s, user) async {
       _requireRoles(user, [_roleStorekeeper, _roleAdmin]);
@@ -2530,6 +2584,7 @@ class ApiV2 {
     };
   }
 
+  /// Обработчик REST API v2: purchaseRequests.
   Future<Response> purchaseRequests(Request req) {
     return _authorized(req, (s, user) async {
       _requireRoles(user, [_roleReceiver, _roleStorekeeper, _roleAdmin]);
@@ -2594,6 +2649,7 @@ class ApiV2 {
     });
   }
 
+  /// Обработчик REST API v2: createPurchaseRequest.
   Future<Response> createPurchaseRequest(Request req) {
     return _authorized(req, (s, user) async {
       _requireRoles(user, [_roleReceiver, _roleStorekeeper, _roleAdmin]);
@@ -2633,6 +2689,7 @@ class ApiV2 {
     });
   }
 
+  /// Обработчик REST API v2: createNewMaterialRequest.
   Future<Response> createNewMaterialRequest(Request req) {
     return _authorized(req, (s, user) async {
       _requireRoles(user, [_roleReceiver, _roleStorekeeper, _roleAdmin]);
@@ -2689,6 +2746,7 @@ class ApiV2 {
     });
   }
 
+  /// Обработчик REST API v2: setPurchasePrice.
   Future<Response> setPurchasePrice(Request req, String id) {
     return _authorized(req, (s, user) async {
       _requireRoles(user, [_roleStorekeeper, _roleAdmin]);
@@ -2712,6 +2770,7 @@ class ApiV2 {
     });
   }
 
+  /// Обработчик REST API v2: receivePurchase.
   Future<Response> receivePurchase(Request req, String id) {
     return _authorized(req, (s, user) async {
       _requireRoles(user, [_roleStorekeeper, _roleAdmin]);
@@ -2736,6 +2795,7 @@ class ApiV2 {
     });
   }
 
+  /// Обработчик REST API v2: cancelPurchaseRequest.
   Future<Response> cancelPurchaseRequest(Request req, String id) {
     return _authorized(req, (s, user) async {
       _requireRoles(user, [_roleReceiver, _roleStorekeeper, _roleAdmin]);
@@ -2784,6 +2844,7 @@ class ApiV2 {
     };
   }
 
+  /// Обработчик REST API v2: issueRequests.
   Future<Response> issueRequests(Request req) {
     return _authorized(req, (s, user) async {
       _requireRoles(user, [
@@ -2875,6 +2936,7 @@ class ApiV2 {
     );
   }
 
+  /// Обработчик REST API v2: createIssueRequest.
   Future<Response> createIssueRequest(Request req) {
     return _authorized(req, (s, user) async {
       _requireRoles(user, [_roleCutter, _roleSeamstress, _roleAdmin]);
@@ -2917,6 +2979,7 @@ class ApiV2 {
     });
   }
 
+  /// Обработчик REST API v2: processIssueRequest.
   Future<Response> processIssueRequest(Request req, String id) {
     return _authorized(req, (s, user) async {
       _requireRoles(user, [_roleStorekeeper, _roleAdmin]);
@@ -2943,6 +3006,7 @@ class ApiV2 {
   }
 
   // ------------------------------------------------------------- staff directory
+  /// Обработчик REST API v2: staffDirectory.
   Future<Response> staffDirectory(Request req) {
     return _authorized(req, (s, user) async {
       _requireRoles(user, _staffRoles);
@@ -2980,6 +3044,7 @@ class ApiV2 {
   }
 
   // ------------------------------------------------------------- admin: force
+  /// Обработчик REST API v2: forceOrder.
   Future<Response> forceOrder(Request req, String id) {
     return _authorized(req, (s, user) async {
       _requireRoles(user, [_roleAdmin]);
@@ -3031,6 +3096,7 @@ class ApiV2 {
     });
   }
 
+  /// Обработчик REST API v2: forceFinal.
   Future<Response> forceFinal(Request req, String id) {
     return _authorized(req, (s, user) async {
       _requireRoles(user, [_roleAdmin]);
@@ -3078,6 +3144,7 @@ class ApiV2 {
     };
   }
 
+  /// Обработчик REST API v2: adminAudit.
   Future<Response> adminAudit(Request req) {
     return _authorized(req, (s, user) async {
       _requireRoles(user, [_roleAdmin]);
@@ -3224,6 +3291,7 @@ class ApiV2 {
   }
 
   // ------------------------------------------------------------- admin: roles
+  /// Обработчик REST API v2: roles.
   Future<Response> roles(Request req) {
     return _authorized(req, (s, user) async {
       _requireRoles(user, [_roleAdmin]);
@@ -3250,6 +3318,7 @@ class ApiV2 {
     });
   }
 
+  /// Обработчик REST API v2: updateRole.
   Future<Response> updateRole(Request req, String code) {
     return _authorized(req, (s, user) async {
       _requireRoles(user, [_roleAdmin]);
@@ -3271,6 +3340,7 @@ class ApiV2 {
   }
 
   // ------------------------------------------------------------- admin: staff
+  /// Обработчик REST API v2: employees.
   Future<Response> employees(Request req) {
     return _authorized(req, (s, user) async {
       _requireRoles(user, [_roleAdmin]);
@@ -3322,6 +3392,7 @@ class ApiV2 {
     });
   }
 
+  /// Обработчик REST API v2: createEmployee.
   Future<Response> createEmployee(Request req) {
     return _authorized(req, (s, user) async {
       _requireRoles(user, [_roleAdmin]);
@@ -3337,7 +3408,7 @@ class ApiV2 {
       if (lastName.isEmpty || firstName.isEmpty || phone.isEmpty ||
           login.isEmpty || password.length < 8) {
         throw V2Exception(422,
-            'Заполните ФИО, телефон, логин и пароль (не короче 8 символов)');
+            'Заполните фамилию, имя, телефон (+7 999 000-00-01), логин и пароль (не короче 8 символов).');
       }
       if (!const [_roleReceiver, _roleCutter, _roleSeamstress,
               _roleStorekeeper, _roleAdmin].contains(role)) {
@@ -3394,6 +3465,7 @@ class ApiV2 {
     });
   }
 
+  /// Обработчик REST API v2: updateEmployee.
   Future<Response> updateEmployee(Request req, String id) {
     return _authorized(req, (s, actor) async {
       _requireRoles(actor, [_roleAdmin]);
@@ -3475,7 +3547,7 @@ class ApiV2 {
       if (body.containsKey('phone')) {
         phone = _phoneNormalize(_trim(body['phone']));
         if (!RegExp(r'^\+?[0-9][0-9 ()-]{9,19}$').hasMatch(phone)) {
-          throw V2Exception(422, 'Некорректный телефон');
+          throw V2Exception(422, 'Телефон должен быть в формате +7 999 000-00-01.');
         }
       }
       if (body.containsKey('email')) {
@@ -3730,6 +3802,7 @@ class ApiV2 {
     return card;
   }
 
+  /// Обработчик REST API v2: adminCards.
   Future<Response> adminCards(Request req) {
     return _authorized(req, (s, user) async {
       _requireRoles(user, [_roleAdmin]);
@@ -3819,6 +3892,7 @@ class ApiV2 {
     }
   }
 
+  /// Обработчик REST API v2: createCard.
   Future<Response> createCard(Request req) {
     return _authorized(req, (s, user) async {
       _requireRoles(user, [_roleAdmin]);
@@ -3870,6 +3944,7 @@ class ApiV2 {
     });
   }
 
+  /// Обработчик REST API v2: updateCard.
   Future<Response> updateCard(Request req, String id) {
     return _authorized(req, (s, user) async {
       _requireRoles(user, [_roleAdmin]);
@@ -3924,6 +3999,7 @@ class ApiV2 {
   }
 
   // ------------------------------------------------------------- admin: templates
+  /// Обработчик REST API v2: templates.
   Future<Response> templates(Request req) {
     return _authorized(req, (s, user) async {
       _requireRoles(user, [_roleAdmin]);
@@ -3952,6 +4028,7 @@ class ApiV2 {
     });
   }
 
+  /// Обработчик REST API v2: updateTemplate.
   Future<Response> updateTemplate(Request req, String id) {
     return _authorized(req, (s, user) async {
       _requireRoles(user, [_roleAdmin]);
@@ -3993,6 +4070,7 @@ class ApiV2 {
   }
 
   // ------------------------------------------------------------- dashboard
+  /// Обработчик REST API v2: dashboard.
   Future<Response> dashboard(Request req) {
     return _authorized(req, (s, user) async {
       final role = user.roles.contains(_roleAdmin)
@@ -4117,6 +4195,7 @@ class ApiV2 {
     return (from: from.isEmpty ? fmt(first) : from, to: to.isEmpty ? fmt(now) : to);
   }
 
+  /// Обработчик REST API v2: reportSummary.
   Future<Response> reportSummary(Request req) {
     return _authorized(req, (s, user) async {
       _requireRoles(user, [_roleAdmin]);
@@ -4192,6 +4271,7 @@ class ApiV2 {
     });
   }
 
+  /// Обработчик REST API v2: reportOrdersCsv.
   Future<Response> reportOrdersCsv(Request req) {
     return _authorized(req, (s, user) async {
       _requireRoles(user, [_roleAdmin]);
@@ -4434,6 +4514,7 @@ class ApiV2 {
     }
   }
 
+  /// Обработчик REST API v2: notifications.
   Future<Response> notifications(Request req) {
     return _authorized(req, (s, user) async {
       final page = _pageParams(req, defaultLimit: 100);
@@ -4481,6 +4562,7 @@ class ApiV2 {
     });
   }
 
+  /// Обработчик REST API v2: readNotification.
   Future<Response> readNotification(Request req, String id) {
     return _authorized(req, (s, user) async {
       final result = await s.execute(
@@ -4496,6 +4578,7 @@ class ApiV2 {
     });
   }
 
+  /// Обработчик REST API v2: readAllNotifications.
   Future<Response> readAllNotifications(Request req) {
     return _authorized(req, (s, user) async {
       await s.execute(
@@ -4508,13 +4591,14 @@ class ApiV2 {
     });
   }
 
+  /// Обработчик REST API v2: manualNotify.
   Future<Response> manualNotify(Request req, String orderId) {
     return _authorized(req, (s, user) async {
       _requireRoles(user, [_roleReceiver, _roleCutter, _roleAdmin]);
       final body = await _json(req);
       final comment = _trim(body['comment']);
       if (comment.isEmpty) {
-        throw V2Exception(422, 'Введите текст уведомления');
+        throw V2Exception(422, 'Введите текст уведомления: от 3 до 500 символов.');
       }
       final order = await s.execute(
         sql('''SELECT cutter_id::text AS cutter_id

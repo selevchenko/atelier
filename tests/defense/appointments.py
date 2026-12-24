@@ -2,6 +2,8 @@
 """Замер, записи, перенос, неявка, примерка и завершение примерки."""
 import uuid
 
+from harness import sql
+
 
 def _appointment(detail, status="booked"):
     rows = [a for a in detail.get("appointments", []) if a.get("status") == status]
@@ -118,3 +120,42 @@ def run(ctx):
                      body={"action": "ready", "comment": "Defense ready"})
     ctx.check(ready["status"] == "ready",
               "после примерки и проверки заказ готов", ready["status"])
+
+
+    # Границы дат записи: не в прошлом и не дальше месяца вперёд.
+    date_order = ctx.post("/api/v2/orders", receiver, body={
+        "client_id": client2,
+        "cutter_id": "00000000-0000-0000-0000-000000000203",
+        "garment_card_id": dress,
+        "services": [],
+        "extra_materials": [],
+    }, key="def-date-" + uuid.uuid4().hex[:8])
+    date_oid = date_order["id"]
+    ctx.post(f"/api/v2/orders/{date_oid}/payments", receiver, body={
+        "kind": "advance", "amount": date_order["totals"]["advance_required"],
+        "method": "cash", "purpose": "Аванс (date limits)",
+    })
+    cutter_id = "00000000-0000-0000-0000-000000000203"
+    far_id = sql("INSERT INTO atelier.appointment_slot "
+                 "(cutter_id, starts_at, ends_at, status) VALUES "
+                 f"('{cutter_id}', '2126-01-15 10:00+03', '2126-01-15 11:00+03', 'free') "
+                 "RETURNING id::text")
+    past_id = sql("INSERT INTO atelier.appointment_slot "
+                  "(cutter_id, starts_at, ends_at, status) VALUES "
+                  f"('{cutter_id}', '2020-01-15 10:00+03', '2020-01-15 11:00+03', 'free') "
+                  "RETURNING id::text")
+    available = ctx.get(
+        f"/api/v2/slots?order_id={date_oid}&kind=measurement", receiver)["items"]
+    available_ids = {x["id"] for x in available}
+    ctx.check(far_id not in available_ids and past_id not in available_ids,
+              "слоты вне диапазона «сегодня … +1 месяц» не показываются")
+    far_err = ctx.expect_error(422, "POST", "/api/v2/appointments", receiver,
+                               body={"order_id": date_oid, "slot_id": far_id,
+                                     "kind": "measurement"})
+    ctx.check("Запись возможна" in str(far_err.body),
+              "бронь на 2126 год отклонена с указанием допустимого диапазона",
+              far_err.body)
+    ctx.expect_error(422, "POST", "/api/v2/appointments", receiver,
+                     body={"order_id": date_oid, "slot_id": past_id,
+                           "kind": "measurement"})
+    ctx.check(True, "бронь на прошлую дату отклонена")

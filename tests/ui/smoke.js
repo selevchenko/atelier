@@ -71,8 +71,16 @@ function mskText(iso) {
   await phone.pressSequentially('+79990000002', {delay: 40});
   assert.equal(await phone.inputValue(), '+79990000002');
   const pass = page.getByRole('textbox', {name: 'Пароль'});
-  await pass.click();
-  await pass.pressSequentially('client123', {delay: 40});
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await pass.click();
+    await page.waitForTimeout(400);
+    if (attempt > 0) {
+      await pass.press('Control+a');
+      await pass.press('Backspace');
+    }
+    await pass.pressSequentially('client123', {delay: 80});
+    if (await pass.inputValue() === 'client123') break;
+  }
   assert.equal(await pass.inputValue(), 'client123');
   await page.waitForTimeout(500);
   await page.getByRole('button', {name: 'Войти'}).last().click();

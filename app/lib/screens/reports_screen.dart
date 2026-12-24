@@ -1,3 +1,5 @@
+/// Модуль screens/reports_screen.dart.
+library;
 import 'package:file_saver/file_saver.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -7,6 +9,7 @@ import '../providers.dart';
 import '../theme.dart';
 import '../ui.dart';
 
+/// Экран отчётов: период, сводка, диаграммы и CSV-выгрузка.
 class ReportsScreen extends ConsumerStatefulWidget {
   const ReportsScreen({super.key});
 
@@ -14,6 +17,7 @@ class ReportsScreen extends ConsumerStatefulWidget {
   ConsumerState<ReportsScreen> createState() => _ReportsScreenState();
 }
 
+/// Состояние отчётов: период, загрузка, ошибки и выгрузка.
 class _ReportsScreenState extends ConsumerState<ReportsScreen> {
   DateTimeRange? _range;
   Map<String, dynamic>? _summary;

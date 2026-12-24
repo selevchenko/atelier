@@ -1,3 +1,5 @@
+/// Модуль screens/admin_screens.dart.
+library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -6,6 +8,7 @@ import '../providers.dart';
 import '../theme.dart';
 import '../ui.dart';
 
+/// Экран приёмщика: список и поиск клиентов, создание клиента и переход к его данным.
 class ClientsScreen extends ConsumerStatefulWidget {
   const ClientsScreen({super.key});
 
@@ -13,6 +16,7 @@ class ClientsScreen extends ConsumerStatefulWidget {
   ConsumerState<ClientsScreen> createState() => _ClientsScreenState();
 }
 
+/// Состояние экрана клиентов: загрузка, поиск, создание и обновление списка.
 class _ClientsScreenState extends ConsumerState<ClientsScreen> {
   List<Map<String, dynamic>>? _items;
   String? _error;
@@ -226,6 +230,7 @@ class _ClientsScreenState extends ConsumerState<ClientsScreen> {
   }
 }
 
+/// Экран администратора: сотрудники, роли, блокировка и возврат доступа.
 class EmployeesScreen extends ConsumerStatefulWidget {
   const EmployeesScreen({super.key});
 
@@ -233,6 +238,7 @@ class EmployeesScreen extends ConsumerStatefulWidget {
   ConsumerState<EmployeesScreen> createState() => _EmployeesScreenState();
 }
 
+/// Состояние экрана сотрудников: список, роли, формы и блокировка.
 class _EmployeesScreenState extends ConsumerState<EmployeesScreen> {
   List<Map<String, dynamic>>? _items;
   String? _error;
@@ -671,6 +677,7 @@ class _EmployeesScreenState extends ConsumerState<EmployeesScreen> {
   }
 }
 
+/// Экран журнала аудита: фильтры, поиск, diff старых и новых значений.
 class AdminAuditScreen extends ConsumerStatefulWidget {
   const AdminAuditScreen({super.key});
 
@@ -678,6 +685,7 @@ class AdminAuditScreen extends ConsumerStatefulWidget {
   ConsumerState<AdminAuditScreen> createState() => _AdminAuditScreenState();
 }
 
+/// Состояние журнала аудита: фильтры, пагинация и раскрытие записей.
 class _AdminAuditScreenState extends ConsumerState<AdminAuditScreen> {
   final _search = TextEditingController();
   List<Map<String, dynamic>> _items = [];
@@ -837,6 +845,7 @@ class _AdminAuditScreenState extends ConsumerState<AdminAuditScreen> {
       AuditEventCard(event: e);
 }
 
+/// Экран администратора: карточки изделий и услуг, поля замера и нормы материалов.
 class AdminCardsScreen extends ConsumerStatefulWidget {
   const AdminCardsScreen({super.key});
 
@@ -844,6 +853,7 @@ class AdminCardsScreen extends ConsumerStatefulWidget {
   ConsumerState<AdminCardsScreen> createState() => _AdminCardsScreenState();
 }
 
+/// Состояние списка карточек: поиск, обновление и переход к редактору.
 class _AdminCardsScreenState extends ConsumerState<AdminCardsScreen> {
   List<Map<String, dynamic>>? _items;
   String? _error;
@@ -955,6 +965,7 @@ class _AdminCardsScreenState extends ConsumerState<AdminCardsScreen> {
   }
 }
 
+/// Редактируемая строка поля замера в редакторе карточки.
 class _FieldDraft {
   final TextEditingController name;
   final TextEditingController unit;
@@ -967,6 +978,7 @@ class _FieldDraft {
         hint = TextEditingController(text: hint);
 }
 
+/// Редактируемая строка нормы материала в редакторе карточки.
 class _NormDraft {
   String materialId;
   final TextEditingController quantity;
@@ -974,6 +986,7 @@ class _NormDraft {
       : quantity = TextEditingController(text: quantity);
 }
 
+/// Экран создания и изменения карточки изделия или услуги.
 class _CardEditorScreen extends ConsumerStatefulWidget {
   final Map<String, dynamic>? card;
   const _CardEditorScreen({this.card});
@@ -982,6 +995,7 @@ class _CardEditorScreen extends ConsumerStatefulWidget {
   ConsumerState<_CardEditorScreen> createState() => _CardEditorScreenState();
 }
 
+/// Состояние редактора карточки: поля, нормы, валидация и сохранение.
 class _CardEditorScreenState extends ConsumerState<_CardEditorScreen> {
   final _code = TextEditingController();
   final _name = TextEditingController();
@@ -1318,6 +1332,7 @@ class _CardEditorScreenState extends ConsumerState<_CardEditorScreen> {
   }
 }
 
+/// Экран администратора: графики закройщиков, генерация слотов и статусы.
 class SchedulesScreen extends ConsumerStatefulWidget {
   const SchedulesScreen({super.key});
 
@@ -1325,6 +1340,7 @@ class SchedulesScreen extends ConsumerStatefulWidget {
   ConsumerState<SchedulesScreen> createState() => _SchedulesScreenState();
 }
 
+/// Состояние экрана графиков: список, создание и генерация слотов.
 class _SchedulesScreenState extends ConsumerState<SchedulesScreen> {
   List<Map<String, dynamic>>? _items;
   List<Map<String, dynamic>> _cutters = [];
@@ -1599,6 +1615,7 @@ class _SchedulesScreenState extends ConsumerState<SchedulesScreen> {
   }
 }
 
+/// Экран администратора: шаблоны уведомлений и их изменение.
 class TemplatesScreen extends ConsumerStatefulWidget {
   const TemplatesScreen({super.key});
 
@@ -1606,6 +1623,7 @@ class TemplatesScreen extends ConsumerStatefulWidget {
   ConsumerState<TemplatesScreen> createState() => _TemplatesScreenState();
 }
 
+/// Состояние экрана шаблонов: загрузка, выбор и сохранение.
 class _TemplatesScreenState extends ConsumerState<TemplatesScreen> {
   List<Map<String, dynamic>>? _items;
   String? _error;

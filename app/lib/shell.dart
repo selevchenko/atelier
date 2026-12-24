@@ -1,3 +1,5 @@
+/// Ролевые оболочки, нижняя навигация и боковое меню.
+library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -15,6 +17,7 @@ import 'screens/settings_screen.dart';
 import 'theme.dart';
 import 'ui.dart';
 
+/// Описание вкладки нижней навигации: подпись, иконка и экран.
 class _Tab {
   final String title;
   final String label;
@@ -23,6 +26,7 @@ class _Tab {
   const _Tab(this.title, this.label, this.icon, this.page);
 }
 
+/// Оболочка клиентского пространства: нижние вкладки и маршруты.
 class ClientShell extends StatefulWidget {
   const ClientShell({super.key});
 
@@ -30,6 +34,7 @@ class ClientShell extends StatefulWidget {
   State<ClientShell> createState() => _ClientShellState();
 }
 
+/// Состояние клиентской оболочки: выбранная вкладка и навигация.
 class _ClientShellState extends State<ClientShell> {
   int _index = 0;
   final Set<int> _visited = {0};
@@ -72,6 +77,7 @@ class _ClientShellState extends State<ClientShell> {
   }
 }
 
+/// Оболочка сотрудника: боковое меню, рабочие разделы и роль.
 class StaffShell extends ConsumerStatefulWidget {
   const StaffShell({super.key});
 
@@ -79,6 +85,7 @@ class StaffShell extends ConsumerStatefulWidget {
   ConsumerState<StaffShell> createState() => _StaffShellState();
 }
 
+/// Состояние оболочки сотрудника: раздел, меню и навигация.
 class _StaffShellState extends ConsumerState<StaffShell> {
   int _index = 0;
   final Set<int> _visited = {0};
@@ -171,6 +178,7 @@ class _StaffShellState extends ConsumerState<StaffShell> {
   }
 }
 
+/// Боковое меню сотрудника с ролевыми разделами и выходом.
 class AppDrawer extends ConsumerWidget {
   const AppDrawer({super.key});
 

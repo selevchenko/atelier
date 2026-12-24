@@ -1,3 +1,5 @@
+/// Модуль screens/dashboard_screen.dart.
+library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -8,6 +10,7 @@ import '../ui.dart';
 import 'admin_screens.dart';
 import 'new_order_screen.dart';
 
+/// Рабочий стол роли: сводка, ближайшие записи, очередь заказов и показатели.
 class DashboardScreen extends ConsumerStatefulWidget {
   const DashboardScreen({super.key});
 
@@ -15,6 +18,7 @@ class DashboardScreen extends ConsumerStatefulWidget {
   ConsumerState<DashboardScreen> createState() => _DashboardScreenState();
 }
 
+/// Состояние рабочего стола: загрузка, обновление и ролевые блоки.
 class _DashboardScreenState extends ConsumerState<DashboardScreen> {
   Map<String, dynamic>? _data;
   String? _error;

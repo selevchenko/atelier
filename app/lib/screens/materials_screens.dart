@@ -1,3 +1,5 @@
+/// Модуль screens/materials_screens.dart.
+library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -6,6 +8,7 @@ import '../providers.dart';
 import '../theme.dart';
 import '../ui.dart';
 
+/// Экран закупок: заявки, цены, оплата, приёмка и отмена.
 class PurchaseRequestsScreen extends ConsumerStatefulWidget {
   const PurchaseRequestsScreen({super.key});
 
@@ -14,6 +17,7 @@ class PurchaseRequestsScreen extends ConsumerStatefulWidget {
       _PurchaseRequestsScreenState();
 }
 
+/// Состояние закупок: список, фильтр и действия.
 class _PurchaseRequestsScreenState
     extends ConsumerState<PurchaseRequestsScreen> {
   List<Map<String, dynamic>>? _items;
@@ -379,6 +383,7 @@ class _PurchaseRequestsScreenState
   }
 }
 
+/// Экран заявок на выдачу материалов и их обработки.
 class IssueRequestsScreen extends ConsumerStatefulWidget {
   const IssueRequestsScreen({super.key});
 
@@ -387,6 +392,7 @@ class IssueRequestsScreen extends ConsumerStatefulWidget {
       _IssueRequestsScreenState();
 }
 
+/// Состояние заявок на выдачу: список и действия.
 class _IssueRequestsScreenState extends ConsumerState<IssueRequestsScreen> {
   List<Map<String, dynamic>>? _items;
   String? _error;
@@ -574,6 +580,7 @@ class _IssueRequestsScreenState extends ConsumerState<IssueRequestsScreen> {
   }
 }
 
+/// Экран склада: остатки, движения, приход и корректировка с основанием.
 class MaterialsScreen extends ConsumerStatefulWidget {
   const MaterialsScreen({super.key});
 
@@ -581,6 +588,7 @@ class MaterialsScreen extends ConsumerStatefulWidget {
   ConsumerState<MaterialsScreen> createState() => _MaterialsScreenState();
 }
 
+/// Состояние склада: список, журнал, приход и корректировка.
 class _MaterialsScreenState extends ConsumerState<MaterialsScreen> {
   List<Map<String, dynamic>>? _items;
   String? _error;

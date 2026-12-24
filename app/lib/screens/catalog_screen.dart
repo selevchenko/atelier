@@ -1,3 +1,5 @@
+/// Модуль screens/catalog_screen.dart.
+library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -7,6 +9,7 @@ import '../theme.dart';
 import '../ui.dart';
 import 'auth_screen.dart';
 
+/// Публичный каталог изделий и услуг без входа; точка входа клиента.
 class PublicCatalogScreen extends StatelessWidget {
   const PublicCatalogScreen({super.key});
 
@@ -30,6 +33,7 @@ class PublicCatalogScreen extends StatelessWidget {
   }
 }
 
+/// Рабочий каталог: поиск, фильтры и переход к карточкам.
 class CatalogScreen extends ConsumerStatefulWidget {
   final bool publicMode;
   const CatalogScreen({super.key, this.publicMode = false});
@@ -38,6 +42,7 @@ class CatalogScreen extends ConsumerStatefulWidget {
   ConsumerState<CatalogScreen> createState() => _CatalogScreenState();
 }
 
+/// Состояние каталога: поиск, список и обработка ошибок.
 class _CatalogScreenState extends ConsumerState<CatalogScreen> {
   ApiResult<List<Map<String, dynamic>>>? _result;
   String? _error;
@@ -223,6 +228,7 @@ class _CatalogScreenState extends ConsumerState<CatalogScreen> {
   }
 }
 
+/// Карточка изделия или услуги: описание, цена, срок, поля замера и нормы.
 class CatalogCardScreen extends ConsumerStatefulWidget {
   final String cardId;
   const CatalogCardScreen({super.key, required this.cardId});
@@ -231,6 +237,7 @@ class CatalogCardScreen extends ConsumerStatefulWidget {
   ConsumerState<CatalogCardScreen> createState() => _CatalogCardScreenState();
 }
 
+/// Состояние карточки каталога: загрузка и отображение.
 class _CatalogCardScreenState extends ConsumerState<CatalogCardScreen> {
   ApiResult<Map<String, dynamic>>? _result;
   String? _error;

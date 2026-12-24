@@ -1,8 +1,11 @@
+/// Локальный кэш drift и служебные таблицы.
+library;
 import 'package:drift/drift.dart';
 import 'package:drift_flutter/drift_flutter.dart';
 
 part 'db.g.dart';
 
+/// Таблица drift для локального кэша ответов API (ключ, JSON, время обновления).
 class CacheEntries extends Table {
   TextColumn get cacheKey => text()();
   TextColumn get body => text()();
@@ -12,6 +15,7 @@ class CacheEntries extends Table {
   Set<Column> get primaryKey => {cacheKey};
 }
 
+/// Таблица drift для очереди исходящих операций; в версии 2.0 используется как зарезервированная.
 class OutboxEntries extends Table {
   TextColumn get id => text()();
   TextColumn get accountId => text()();
@@ -25,6 +29,7 @@ class OutboxEntries extends Table {
   Set<Column> get primaryKey => {id};
 }
 
+/// Локальная база drift: кэш чтения и служебные таблицы; запись изменений в API не ставит.
 @DriftDatabase(tables: [CacheEntries, OutboxEntries])
 class AppDatabase extends _$AppDatabase {
   AppDatabase(super.e);

@@ -1,0 +1,1034 @@
+[
+ {
+  "id": "TP-01.001",
+  "procedure": "TP-01",
+  "source": "widget_test.dart",
+  "check": "форматирование сумм"
+ },
+ {
+  "id": "TP-01.002",
+  "procedure": "TP-01",
+  "source": "widget_test.dart",
+  "check": "статусы и действия имеют русские названия"
+ },
+ {
+  "id": "TP-01.003",
+  "procedure": "TP-01",
+  "source": "widget_test.dart",
+  "check": "телефон нормализуется к +7"
+ },
+ {
+  "id": "TP-01.004",
+  "procedure": "TP-01",
+  "source": "widget_test.dart",
+  "check": "время API в UTC показывается по Москве"
+ },
+ {
+  "id": "TP-01.005",
+  "procedure": "TP-01",
+  "source": "widget_test.dart",
+  "check": "календарные даты не пересчитываются как моменты времени"
+ },
+ {
+  "id": "TP-01.006",
+  "procedure": "TP-01",
+  "source": "widget_test.dart",
+  "check": "количества и числа разбираются из JSON"
+ },
+ {
+  "id": "TP-01.007",
+  "procedure": "TP-01",
+  "source": "widget_test.dart",
+  "check": "все статусы заказа имеют подписи"
+ },
+ {
+  "id": "TP-01.008",
+  "procedure": "TP-01",
+  "source": "widget_test.dart",
+  "check": "все действия заказа имеют подписи"
+ },
+ {
+  "id": "TP-01.009",
+  "procedure": "TP-01",
+  "source": "widget_test.dart",
+  "check": "diff аудита показывает только изменённые поля"
+ },
+ {
+  "id": "TP-01.010",
+  "procedure": "TP-01",
+  "source": "widget_test.dart",
+  "check": "пустой diff аудита безопасен"
+ },
+ {
+  "id": "TP-01.011",
+  "procedure": "TP-01",
+  "source": "widget_test.dart",
+  "check": "телефон без номера страны остаётся нормализованным"
+ },
+ {
+  "id": "TP-02.001",
+  "procedure": "TP-02",
+  "source": "api_v2.py",
+  "check": "публичный каталог доступен без входа"
+ },
+ {
+  "id": "TP-02.002",
+  "procedure": "TP-02",
+  "source": "api_v2.py",
+  "check": "каталог различает карточки с замером и без"
+ },
+ {
+  "id": "TP-02.003",
+  "procedure": "TP-02",
+  "source": "api_v2.py",
+  "check": "замена пуговиц не требует замера"
+ },
+ {
+  "id": "TP-02.004",
+  "procedure": "TP-02",
+  "source": "api_v2.py",
+  "check": "клиент видит только свой заказ"
+ },
+ {
+  "id": "TP-02.005",
+  "procedure": "TP-02",
+  "source": "api_v2.py",
+  "check": "клиенту скрыто ФИО закройщика"
+ },
+ {
+  "id": "TP-02.006",
+  "procedure": "TP-02",
+  "source": "api_v2.py",
+  "check": "клиенту скрыт автор заказа"
+ },
+ {
+  "id": "TP-02.007",
+  "procedure": "TP-02",
+  "source": "api_v2.py",
+  "check": "в истории клиента нет ФИО сотрудников"
+ },
+ {
+  "id": "TP-02.008",
+  "procedure": "TP-02",
+  "source": "api_v2.py",
+  "check": "заказ может содержать 0 услуг"
+ },
+ {
+  "id": "TP-02.009",
+  "procedure": "TP-02",
+  "source": "api_v2.py",
+  "check": "кладовщик не имеет доступа к заказам"
+ },
+ {
+  "id": "TP-02.010",
+  "procedure": "TP-02",
+  "source": "api_v2.py",
+  "check": "в закупках кладовщику не передаётся клиент"
+ },
+ {
+  "id": "TP-02.011",
+  "procedure": "TP-02",
+  "source": "api_v2.py",
+  "check": "в закупках кладовщику не передаётся изделие"
+ },
+ {
+  "id": "TP-02.012",
+  "procedure": "TP-02",
+  "source": "api_v2.py",
+  "check": "заказ на укорачивание брюк не требует замера"
+ },
+ {
+  "id": "TP-02.013",
+  "procedure": "TP-02",
+  "source": "api_v2.py",
+  "check": "простой заказ переходит в работу без записи на замер"
+ },
+ {
+  "id": "TP-02.014",
+  "procedure": "TP-02",
+  "source": "api_v2.py",
+  "check": "заказ с одной услугой"
+ },
+ {
+  "id": "TP-02.015",
+  "procedure": "TP-02",
+  "source": "api_v2.py",
+  "check": "материал заказа складской"
+ },
+ {
+  "id": "TP-02.016",
+  "procedure": "TP-02",
+  "source": "api_v2.py",
+  "check": "закройщик создал заявку на выдачу"
+ },
+ {
+  "id": "TP-02.017",
+  "procedure": "TP-02",
+  "source": "api_v2.py",
+  "check": "в выдаче нет клиента"
+ },
+ {
+  "id": "TP-02.018",
+  "procedure": "TP-02",
+  "source": "api_v2.py",
+  "check": "в выдаче нет изделия"
+ },
+ {
+  "id": "TP-02.019",
+  "procedure": "TP-02",
+  "source": "api_v2.py",
+  "check": "кладовщик выдал материал"
+ },
+ {
+  "id": "TP-02.020",
+  "procedure": "TP-02",
+  "source": "api_v2.py",
+  "check": "заказ с заменой пуговиц создан без замера"
+ },
+ {
+  "id": "TP-02.021",
+  "procedure": "TP-02",
+  "source": "api_v2.py",
+  "check": "новый заказ ожидает аванс"
+ },
+ {
+  "id": "TP-02.022",
+  "procedure": "TP-02",
+  "source": "api_v2.py",
+  "check": "после аванса заказ без замера переходит в работу"
+ },
+ {
+  "id": "TP-02.023",
+  "procedure": "TP-02",
+  "source": "api_v2.py",
+  "check": "аванс учтён в итогах"
+ },
+ {
+  "id": "TP-02.024",
+  "procedure": "TP-02",
+  "source": "api_v2.py",
+  "check": "дашборд администратора доступен"
+ },
+ {
+  "id": "TP-02.025",
+  "procedure": "TP-02",
+  "source": "api_v2.py",
+  "check": "список сотрудников доступен администратору"
+ },
+ {
+  "id": "TP-02.026",
+  "procedure": "TP-02",
+  "source": "api_v2.py",
+  "check": "карточки доступны администратору"
+ },
+ {
+  "id": "TP-06.001",
+  "procedure": "TP-06",
+  "source": "admin.py",
+  "check": "сотрудник создан администратором"
+ },
+ {
+  "id": "TP-06.002",
+  "procedure": "TP-06",
+  "source": "admin.py",
+  "check": "карточка сотрудника изменена"
+ },
+ {
+  "id": "TP-06.003",
+  "procedure": "TP-06",
+  "source": "admin.py",
+  "check": "новый сотрудник виден в списке"
+ },
+ {
+  "id": "TP-06.004",
+  "procedure": "TP-06",
+  "source": "admin.py",
+  "check": "справочник ролей доступен"
+ },
+ {
+  "id": "TP-06.005",
+  "procedure": "TP-06",
+  "source": "admin.py",
+  "check": "название роли изменено"
+ },
+ {
+  "id": "TP-06.006",
+  "procedure": "TP-06",
+  "source": "admin.py",
+  "check": "карточка услуги создана"
+ },
+ {
+  "id": "TP-06.007",
+  "procedure": "TP-06",
+  "source": "admin.py",
+  "check": "карточка услуги изменена"
+ },
+ {
+  "id": "TP-06.008",
+  "procedure": "TP-06",
+  "source": "admin.py",
+  "check": "карточка видна в административном списке"
+ },
+ {
+  "id": "TP-06.009",
+  "procedure": "TP-06",
+  "source": "admin.py",
+  "check": "график создан вместе со слотами"
+ },
+ {
+  "id": "TP-06.010",
+  "procedure": "TP-06",
+  "source": "admin.py",
+  "check": "повторная генерация слотов выполнена"
+ },
+ {
+  "id": "TP-06.011",
+  "procedure": "TP-06",
+  "source": "admin.py",
+  "check": "график виден в списке"
+ },
+ {
+  "id": "TP-06.012",
+  "procedure": "TP-06",
+  "source": "admin.py",
+  "check": "шаблон уведомления изменён"
+ },
+ {
+  "id": "TP-06.013",
+  "procedure": "TP-06",
+  "source": "admin.py",
+  "check": "дашборд администратора доступен"
+ },
+ {
+  "id": "TP-06.014",
+  "procedure": "TP-06",
+  "source": "admin.py",
+  "check": "сводный отчёт за период доступен"
+ },
+ {
+  "id": "TP-06.015",
+  "procedure": "TP-06",
+  "source": "admin.py",
+  "check": "CSV-выгрузка заказов сформирована"
+ },
+ {
+  "id": "TP-06.016",
+  "procedure": "TP-06",
+  "source": "appointments.py",
+  "check": "платье после аванса ожидает замера"
+ },
+ {
+  "id": "TP-06.017",
+  "procedure": "TP-06",
+  "source": "appointments.py",
+  "check": "заказ на платье требует замера"
+ },
+ {
+  "id": "TP-06.018",
+  "procedure": "TP-06",
+  "source": "appointments.py",
+  "check": "свободные слоты замера доступны"
+ },
+ {
+  "id": "TP-06.019",
+  "procedure": "TP-06",
+  "source": "appointments.py",
+  "check": "есть слот закройщика cutter1"
+ },
+ {
+  "id": "TP-06.020",
+  "procedure": "TP-06",
+  "source": "appointments.py",
+  "check": "запись на замер создана"
+ },
+ {
+  "id": "TP-06.021",
+  "procedure": "TP-06",
+  "source": "appointments.py",
+  "check": "запись на замер отменена приёмщиком"
+ },
+ {
+  "id": "TP-06.022",
+  "procedure": "TP-06",
+  "source": "appointments.py",
+  "check": "список записей доступен"
+ },
+ {
+  "id": "TP-06.023",
+  "procedure": "TP-06",
+  "source": "appointments.py",
+  "check": "повторная запись на замер создана"
+ },
+ {
+  "id": "TP-06.024",
+  "procedure": "TP-06",
+  "source": "appointments.py",
+  "check": "неявка на замер зафиксирована"
+ },
+ {
+  "id": "TP-06.025",
+  "procedure": "TP-06",
+  "source": "appointments.py",
+  "check": "запись на замер после неявки создана"
+ },
+ {
+  "id": "TP-06.026",
+  "procedure": "TP-06",
+  "source": "appointments.py",
+  "check": "есть второй слот для переноса"
+ },
+ {
+  "id": "TP-06.027",
+  "procedure": "TP-06",
+  "source": "appointments.py",
+  "check": "запись перенесена на новый слот"
+ },
+ {
+  "id": "TP-06.028",
+  "procedure": "TP-06",
+  "source": "appointments.py",
+  "check": "после замера заказ передан в работу"
+ },
+ {
+  "id": "TP-06.029",
+  "procedure": "TP-06",
+  "source": "appointments.py",
+  "check": "запись на замер закрыта"
+ },
+ {
+  "id": "TP-06.030",
+  "procedure": "TP-06",
+  "source": "appointments.py",
+  "check": "заказ ожидает примерки"
+ },
+ {
+  "id": "TP-06.031",
+  "procedure": "TP-06",
+  "source": "appointments.py",
+  "check": "свободный слот примерки доступен"
+ },
+ {
+  "id": "TP-06.032",
+  "procedure": "TP-06",
+  "source": "appointments.py",
+  "check": "запись на примерку создана"
+ },
+ {
+  "id": "TP-06.033",
+  "procedure": "TP-06",
+  "source": "appointments.py",
+  "check": "примерка завершена закройщиком"
+ },
+ {
+  "id": "TP-06.034",
+  "procedure": "TP-06",
+  "source": "appointments.py",
+  "check": "после примерки и проверки заказ готов"
+ },
+ {
+  "id": "TP-06.035",
+  "procedure": "TP-06",
+  "source": "appointments.py",
+  "check": "слоты вне диапазона «сегодня … +1 месяц» не показываются"
+ },
+ {
+  "id": "TP-06.036",
+  "procedure": "TP-06",
+  "source": "appointments.py",
+  "check": "бронь на 2126 год отклонена с указанием допустимого диапазона"
+ },
+ {
+  "id": "TP-06.037",
+  "procedure": "TP-06",
+  "source": "appointments.py",
+  "check": "бронь на прошлую дату отклонена"
+ },
+ {
+  "id": "TP-06.038",
+  "procedure": "TP-06",
+  "source": "audit.py",
+  "check": "аудит содержит вставку клиента"
+ },
+ {
+  "id": "TP-06.039",
+  "procedure": "TP-06",
+  "source": "audit.py",
+  "check": "аудит хранит новое значение телефона"
+ },
+ {
+  "id": "TP-06.040",
+  "procedure": "TP-06",
+  "source": "audit.py",
+  "check": "аудит хранит роль автора"
+ },
+ {
+  "id": "TP-06.041",
+  "procedure": "TP-06",
+  "source": "audit.py",
+  "check": "аудит хранит login/logout"
+ },
+ {
+  "id": "TP-06.042",
+  "procedure": "TP-06",
+  "source": "audit.py",
+  "check": "в аудите нет паролей, токенов и SMS-кодов"
+ },
+ {
+  "id": "TP-06.043",
+  "procedure": "TP-06",
+  "source": "audit.py",
+  "check": "аудит содержит заметку с заказом"
+ },
+ {
+  "id": "TP-06.044",
+  "procedure": "TP-06",
+  "source": "audit.py",
+  "check": "фильтр и поиск возвращают страницу аудита"
+ },
+ {
+  "id": "TP-06.045",
+  "procedure": "TP-06",
+  "source": "auth.py",
+  "check": "вход receiver1 и активная роль receiver"
+ },
+ {
+  "id": "TP-06.046",
+  "procedure": "TP-06",
+  "source": "auth.py",
+  "check": "/auth/me совпадает с аккаунтом receiver1"
+ },
+ {
+  "id": "TP-06.047",
+  "procedure": "TP-06",
+  "source": "auth.py",
+  "check": "вход cutter1 и активная роль cutter"
+ },
+ {
+  "id": "TP-06.048",
+  "procedure": "TP-06",
+  "source": "auth.py",
+  "check": "/auth/me совпадает с аккаунтом cutter1"
+ },
+ {
+  "id": "TP-06.049",
+  "procedure": "TP-06",
+  "source": "auth.py",
+  "check": "вход seamstress1 и активная роль seamstress"
+ },
+ {
+  "id": "TP-06.050",
+  "procedure": "TP-06",
+  "source": "auth.py",
+  "check": "/auth/me совпадает с аккаунтом seamstress1"
+ },
+ {
+  "id": "TP-06.051",
+  "procedure": "TP-06",
+  "source": "auth.py",
+  "check": "вход storekeeper1 и активная роль storekeeper"
+ },
+ {
+  "id": "TP-06.052",
+  "procedure": "TP-06",
+  "source": "auth.py",
+  "check": "/auth/me совпадает с аккаунтом storekeeper1"
+ },
+ {
+  "id": "TP-06.053",
+  "procedure": "TP-06",
+  "source": "auth.py",
+  "check": "вход admin1 и активная роль admin"
+ },
+ {
+  "id": "TP-06.054",
+  "procedure": "TP-06",
+  "source": "auth.py",
+  "check": "/auth/me совпадает с аккаунтом admin1"
+ },
+ {
+  "id": "TP-06.055",
+  "procedure": "TP-06",
+  "source": "auth.py",
+  "check": "вход +79990000001 и активная роль client"
+ },
+ {
+  "id": "TP-06.056",
+  "procedure": "TP-06",
+  "source": "auth.py",
+  "check": "/auth/me совпадает с аккаунтом +79990000001"
+ },
+ {
+  "id": "TP-06.057",
+  "procedure": "TP-06",
+  "source": "auth.py",
+  "check": "logout отзывает токен"
+ },
+ {
+  "id": "TP-06.058",
+  "procedure": "TP-06",
+  "source": "auth.py",
+  "check": "запрос активации возвращает debug-код"
+ },
+ {
+  "id": "TP-06.059",
+  "procedure": "TP-06",
+  "source": "auth.py",
+  "check": "активация клиента +79990000003 выдаёт сессию"
+ },
+ {
+  "id": "TP-06.060",
+  "procedure": "TP-06",
+  "source": "auth.py",
+  "check": "активированный аккаунт имеет роль client"
+ },
+ {
+  "id": "TP-06.061",
+  "procedure": "TP-06",
+  "source": "auth.py",
+  "check": "запрос сброса пароля возвращает debug-код"
+ },
+ {
+  "id": "TP-06.062",
+  "procedure": "TP-06",
+  "source": "auth.py",
+  "check": "вход клиента с новым паролем"
+ },
+ {
+  "id": "TP-06.063",
+  "procedure": "TP-06",
+  "source": "directory.py",
+  "check": "публичный каталог содержит изделия и услуги"
+ },
+ {
+  "id": "TP-06.064",
+  "procedure": "TP-06",
+  "source": "directory.py",
+  "check": "платье требует замер"
+ },
+ {
+  "id": "TP-06.065",
+  "procedure": "TP-06",
+  "source": "directory.py",
+  "check": "карточка каталога доступна по id"
+ },
+ {
+  "id": "TP-06.066",
+  "procedure": "TP-06",
+  "source": "directory.py",
+  "check": "справочник сотрудников доступен приёмщику"
+ },
+ {
+  "id": "TP-06.067",
+  "procedure": "TP-06",
+  "source": "directory.py",
+  "check": "приёмщик видит клиентов"
+ },
+ {
+  "id": "TP-06.068",
+  "procedure": "TP-06",
+  "source": "directory.py",
+  "check": "клиент создан с телефоном"
+ },
+ {
+  "id": "TP-06.069",
+  "procedure": "TP-06",
+  "source": "directory.py",
+  "check": "согласие на обработку ПДн сохранено"
+ },
+ {
+  "id": "TP-06.070",
+  "procedure": "TP-06",
+  "source": "directory.py",
+  "check": "поиск клиента по телефону"
+ },
+ {
+  "id": "TP-06.071",
+  "procedure": "TP-06",
+  "source": "materials.py",
+  "check": "новый материал создан без цены и остатка"
+ },
+ {
+  "id": "TP-06.072",
+  "procedure": "TP-06",
+  "source": "materials.py",
+  "check": "заказ с неоценённым материалом создан"
+ },
+ {
+  "id": "TP-06.073",
+  "procedure": "TP-06",
+  "source": "materials.py",
+  "check": "автоматическая заявка на закупку создана"
+ },
+ {
+  "id": "TP-06.074",
+  "procedure": "TP-06",
+  "source": "materials.py",
+  "check": "цена закупки назначена"
+ },
+ {
+  "id": "TP-06.075",
+  "procedure": "TP-06",
+  "source": "materials.py",
+  "check": "после аванса заказ ожидает материалы"
+ },
+ {
+  "id": "TP-06.076",
+  "procedure": "TP-06",
+  "source": "materials.py",
+  "check": "закупка принята на склад"
+ },
+ {
+  "id": "TP-06.077",
+  "procedure": "TP-06",
+  "source": "materials.py",
+  "check": "ручная заявка на закупку создана"
+ },
+ {
+  "id": "TP-06.078",
+  "procedure": "TP-06",
+  "source": "materials.py",
+  "check": "заявка на закупку отменена"
+ },
+ {
+  "id": "TP-06.079",
+  "procedure": "TP-06",
+  "source": "materials.py",
+  "check": "заявка на новую номенклатуру создана"
+ },
+ {
+  "id": "TP-06.080",
+  "procedure": "TP-06",
+  "source": "materials.py",
+  "check": "приход материала увеличил остаток"
+ },
+ {
+  "id": "TP-06.081",
+  "procedure": "TP-06",
+  "source": "materials.py",
+  "check": "корректировка остатка выполнена"
+ },
+ {
+  "id": "TP-06.082",
+  "procedure": "TP-06",
+  "source": "materials.py",
+  "check": "журнал складских движений содержит операции"
+ },
+ {
+  "id": "TP-06.083",
+  "procedure": "TP-06",
+  "source": "materials.py",
+  "check": "список материалов доступен кладовщику"
+ },
+ {
+  "id": "TP-06.084",
+  "procedure": "TP-06",
+  "source": "materials.py",
+  "check": "административный список материалов доступен"
+ },
+ {
+  "id": "TP-06.085",
+  "procedure": "TP-06",
+  "source": "materials.py",
+  "check": "карточка материала изменена"
+ },
+ {
+  "id": "TP-06.086",
+  "procedure": "TP-06",
+  "source": "orders.py",
+  "check": "ремонтный заказ создан и ожидает аванс"
+ },
+ {
+  "id": "TP-06.087",
+  "procedure": "TP-06",
+  "source": "orders.py",
+  "check": "ремонтный заказ не требует замера"
+ },
+ {
+  "id": "TP-06.088",
+  "procedure": "TP-06",
+  "source": "orders.py",
+  "check": "заказ содержит услугу"
+ },
+ {
+  "id": "TP-06.089",
+  "procedure": "TP-06",
+  "source": "orders.py",
+  "check": "заметка добавлена приёмщиком"
+ },
+ {
+  "id": "TP-06.090",
+  "procedure": "TP-06",
+  "source": "orders.py",
+  "check": "ручное уведомление отправлено"
+ },
+ {
+  "id": "TP-06.091",
+  "procedure": "TP-06",
+  "source": "orders.py",
+  "check": "после аванса ремонтный заказ передан в работу"
+ },
+ {
+  "id": "TP-06.092",
+  "procedure": "TP-06",
+  "source": "orders.py",
+  "check": "закройщик создал заявку на выдачу"
+ },
+ {
+  "id": "TP-06.093",
+  "procedure": "TP-06",
+  "source": "orders.py",
+  "check": "заявка видна кладовщику"
+ },
+ {
+  "id": "TP-06.094",
+  "procedure": "TP-06",
+  "source": "orders.py",
+  "check": "кладовщик выдал материал по заявке"
+ },
+ {
+  "id": "TP-06.095",
+  "procedure": "TP-06",
+  "source": "orders.py",
+  "check": "действие cutting выполнено (закройщик)"
+ },
+ {
+  "id": "TP-06.096",
+  "procedure": "TP-06",
+  "source": "orders.py",
+  "check": "действие sewing выполнено (швея)"
+ },
+ {
+  "id": "TP-06.097",
+  "procedure": "TP-06",
+  "source": "orders.py",
+  "check": "действие quality_check выполнено (закройщик)"
+ },
+ {
+  "id": "TP-06.098",
+  "procedure": "TP-06",
+  "source": "orders.py",
+  "check": "действие ready выполнено (закройщик)"
+ },
+ {
+  "id": "TP-06.099",
+  "procedure": "TP-06",
+  "source": "orders.py",
+  "check": "заказ готов после действий"
+ },
+ {
+  "id": "TP-06.100",
+  "procedure": "TP-06",
+  "source": "orders.py",
+  "check": "итоговая стоимость работ назначена"
+ },
+ {
+  "id": "TP-06.101",
+  "procedure": "TP-06",
+  "source": "orders.py",
+  "check": "заказ выдан после полной оплаты"
+ },
+ {
+  "id": "TP-06.102",
+  "procedure": "TP-06",
+  "source": "orders.py",
+  "check": "PDF заказ-наряда сформирован"
+ },
+ {
+  "id": "TP-06.103",
+  "procedure": "TP-06",
+  "source": "orders.py",
+  "check": "заказ отменён приёмщиком с причиной"
+ },
+ {
+  "id": "TP-06.104",
+  "procedure": "TP-06",
+  "source": "regression.py",
+  "check": "повтор с тем же ключом возвращает тот же заказ"
+ },
+ {
+  "id": "TP-06.105",
+  "procedure": "TP-06",
+  "source": "regression.py",
+  "check": "повтор не создаёт дублирующих уведомлений"
+ },
+ {
+  "id": "TP-06.106",
+  "procedure": "TP-06",
+  "source": "regression.py",
+  "check": "тот же ключ с другим телом возвращает 409"
+ },
+ {
+  "id": "TP-06.107",
+  "procedure": "TP-06",
+  "source": "regression.py",
+  "check": "пагинация списка заказов: limit/offset/has_more"
+ },
+ {
+  "id": "TP-06.108",
+  "procedure": "TP-06",
+  "source": "regression.py",
+  "check": "вторая страница имеет offset=1"
+ },
+ {
+  "id": "TP-06.109",
+  "procedure": "TP-06",
+  "source": "regression.py",
+  "check": "API передаёт время в UTC ISO 8601"
+ },
+ {
+  "id": "TP-06.110",
+  "procedure": "TP-06",
+  "source": "regression.py",
+  "check": "уведомления доступны"
+ },
+ {
+  "id": "TP-06.111",
+  "procedure": "TP-06",
+  "source": "regression.py",
+  "check": "уведомление отмечено прочитанным"
+ },
+ {
+  "id": "TP-06.112",
+  "procedure": "TP-06",
+  "source": "regression.py",
+  "check": "все уведомления отмечены прочитанными"
+ },
+ {
+  "id": "TP-06.113",
+  "procedure": "TP-06",
+  "source": "regression.py",
+  "check": "/health сообщает о доступности БД"
+ },
+ {
+  "id": "TP-06.114",
+  "procedure": "TP-06",
+  "source": "regression.py",
+  "check": "/api/v2/health доступен"
+ },
+ {
+  "id": "TP-06.115",
+  "procedure": "TP-06",
+  "source": "regression.py",
+  "check": "GET /api/v2 сообщает версию API"
+ },
+ {
+  "id": "TP-06.116",
+  "procedure": "TP-06",
+  "source": "security.py",
+  "check": "временная блокировка установлена"
+ },
+ {
+  "id": "TP-06.117",
+  "procedure": "TP-06",
+  "source": "security.py",
+  "check": "блокировка отзывает сессию и запрещает вход"
+ },
+ {
+  "id": "TP-06.118",
+  "procedure": "TP-06",
+  "source": "security.py",
+  "check": "заказ заблокированного остаётся в ожидании"
+ },
+ {
+  "id": "TP-06.119",
+  "procedure": "TP-06",
+  "source": "security.py",
+  "check": "будущие записи отменены"
+ },
+ {
+  "id": "TP-06.120",
+  "procedure": "TP-06",
+  "source": "security.py",
+  "check": "клиент видит свободные слоты после блокировки"
+ },
+ {
+  "id": "TP-06.121",
+  "procedure": "TP-06",
+  "source": "security.py",
+  "check": "вход после снятия блокировки"
+ },
+ {
+  "id": "TP-06.122",
+  "procedure": "TP-06",
+  "source": "security.py",
+  "check": "роль закройщика восстановлена"
+ },
+ {
+  "id": "TP-06.123",
+  "procedure": "TP-06",
+  "source": "security.py",
+  "check": "роль применена к аккаунту"
+ },
+ {
+  "id": "TP-06.124",
+  "procedure": "TP-06",
+  "source": "security.py",
+  "check": "роль закройщика возвращена"
+ },
+ {
+  "id": "TP-06.125",
+  "procedure": "TP-06",
+  "source": "security.py",
+  "check": "последнего активного администратора заблокировать нельзя"
+ },
+ {
+  "id": "TP-06.126",
+  "procedure": "TP-06",
+  "source": "security.py",
+  "check": "принудительный статус применён"
+ },
+ {
+  "id": "TP-06.127",
+  "procedure": "TP-06",
+  "source": "security.py",
+  "check": "принудительный итог ниже аванса применён"
+ },
+ {
+  "id": "TP-06.128",
+  "procedure": "TP-06",
+  "source": "security.py",
+  "check": "принудительная корректировка склада применена"
+ },
+ {
+  "id": "TP-06.129",
+  "procedure": "TP-06",
+  "source": "security.py",
+  "check": "forced-операции отражены в аудите с причиной"
+ },
+ {
+  "id": "TP-06.130",
+  "procedure": "TP-06",
+  "source": "session_restart.py",
+  "check": "сессия сохранилась после перезапуска API"
+ },
+ {
+  "id": "TP-06.131",
+  "procedure": "TP-06",
+  "source": "smoke.js",
+  "check": "публичный каталог отображает изделия и услуги"
+ },
+ {
+  "id": "TP-06.132",
+  "procedure": "TP-06",
+  "source": "smoke.js",
+  "check": "браузер запущен в часовом поясе UTC"
+ },
+ {
+  "id": "TP-06.133",
+  "procedure": "TP-06",
+  "source": "smoke.js",
+  "check": "вход клиента: доступны его вкладки"
+ },
+ {
+  "id": "TP-06.134",
+  "procedure": "TP-06",
+  "source": "smoke.js",
+  "check": "заказ клиента открыт"
+ },
+ {
+  "id": "TP-06.135",
+  "procedure": "TP-06",
+  "source": "smoke.js",
+  "check": "время платежа показано по Москве при UTC-устройстве"
+ }
+]

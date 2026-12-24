@@ -1,3 +1,5 @@
+/// Модуль screens/orders_screen.dart.
+library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -8,6 +10,7 @@ import '../ui.dart';
 import 'new_order_screen.dart';
 import 'order_detail_screen.dart';
 
+/// Экран списка заказов с фильтрами по статусу и роли.
 class OrdersScreen extends ConsumerStatefulWidget {
   const OrdersScreen({super.key});
 
@@ -15,6 +18,7 @@ class OrdersScreen extends ConsumerStatefulWidget {
   ConsumerState<OrdersScreen> createState() => _OrdersScreenState();
 }
 
+/// Состояние списка заказов: фильтр, загрузка и переход к карточке.
 class _OrdersScreenState extends ConsumerState<OrdersScreen> {
   ApiResult<List<Map<String, dynamic>>>? _result;
   String? _error;

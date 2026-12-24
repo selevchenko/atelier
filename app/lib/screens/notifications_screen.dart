@@ -1,3 +1,5 @@
+/// Модуль screens/notifications_screen.dart.
+library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -7,6 +9,7 @@ import '../theme.dart';
 import '../ui.dart';
 import 'order_detail_screen.dart';
 
+/// Экран уведомлений клиента и сотрудника, отметка о прочтении.
 class NotificationsScreen extends ConsumerStatefulWidget {
   const NotificationsScreen({super.key});
 
@@ -15,6 +18,7 @@ class NotificationsScreen extends ConsumerStatefulWidget {
       _NotificationsScreenState();
 }
 
+/// Состояние уведомлений: список, прочтение и обновление.
 class _NotificationsScreenState extends ConsumerState<NotificationsScreen> {
   ApiResult<Map<String, dynamic>>? _result;
   String? _error;

@@ -26,6 +26,11 @@ echo "=== 2. Запуск отдельного тестового стенда =
 ./tests/defense/test_stand.sh start
 
 echo "=== 3. Модульные defense-проверки (72 API-операции, 13 методик) ==="
+# Для SQL-проверок (слоты вне допустимого диапазона).
+export PGHOST="${PGHOST:-127.0.0.1}"
+export PGPORT="${PGPORT_TEST:-55433}"
+export PGUSER="${PGUSER:-postgres}"
+export PGDATABASE=atelier_test
 python3 tests/defense/run.py --base "$BASE" --log "$ROOT/_build/test_api.log"
 
 echo "=== 4. Базовый сквозной API-тест (26 проверок) ==="

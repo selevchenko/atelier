@@ -1,3 +1,5 @@
+/// Точка входа сервера REST API v2: загрузка конфигурации, БД и HTTP-сервера.
+library;
 import 'dart:io';
 
 import 'package:shelf/shelf.dart';

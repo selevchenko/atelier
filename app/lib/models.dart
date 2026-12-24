@@ -1,3 +1,5 @@
+/// Модели, метки, форматирование денег, телефона, дат и времени.
+library;
 import 'dart:convert';
 
 double asDouble(dynamic v, [double fallback = 0]) {
@@ -210,6 +212,7 @@ const appointmentStatusLabels = {
   'no_show': 'Неявка',
 };
 
+/// Ошибка HTTP-запроса API с кодом и текстом серверного сообщения.
 class ApiError implements Exception {
   final int status;
   final String message;
@@ -219,10 +222,12 @@ class ApiError implements Exception {
   String toString() => message;
 }
 
+/// Исключение недоступности API; интерфейс показывает сохранённый кэш.
 class OfflineException implements Exception {
   const OfflineException();
 }
 
+/// Результат чтения: данные и признак, что они взяты из кэша, а не с сервера.
 class ApiResult<T> {
   final T data;
   final bool fromCache;
@@ -230,6 +235,7 @@ class ApiResult<T> {
   const ApiResult(this.data, {this.fromCache = false, this.updatedAt});
 }
 
+/// Модель аутентифицированного пользователя: id, роли, клиент/сотрудник, телефон и блокировка.
 class AuthUser {
   final String id;
   final String login;
@@ -293,6 +299,7 @@ class AuthUser {
   bool hasRole(String role) => roles.contains(role);
 }
 
+/// Состояние авторизации Riverpod: пользователь, токен и признак загрузки.
 class AuthState {
   final String? token;
   final AuthUser? user;

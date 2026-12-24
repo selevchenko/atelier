@@ -1,3 +1,5 @@
+/// Riverpod-провайдеры состояния, API, темы, кэша и сессии.
+library;
 import 'dart:convert';
 
 import 'package:flutter/material.dart';

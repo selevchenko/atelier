@@ -1,3 +1,5 @@
+/// Модуль screens/order_detail_screen.dart.
+library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:printing/printing.dart';
@@ -8,6 +10,7 @@ import '../theme.dart';
 import '../ui.dart';
 import 'measurement_screen.dart';
 
+/// Карточка заказа: платежи, замер, записи, материалы, история, действия и документы.
 class OrderDetailScreen extends ConsumerStatefulWidget {
   final String orderId;
   const OrderDetailScreen({super.key, required this.orderId});
@@ -16,6 +19,7 @@ class OrderDetailScreen extends ConsumerStatefulWidget {
   ConsumerState<OrderDetailScreen> createState() => _OrderDetailScreenState();
 }
 
+/// Состояние карточки заказа: загрузка, действия, диалоги и обновление.
 class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
   ApiResult<Map<String, dynamic>>? _result;
   String? _error;
@@ -1759,6 +1763,7 @@ class _OrderDetailScreenState extends ConsumerState<OrderDetailScreen> {
   }
 }
 
+/// Модальное окно выбора свободного слота для записи или переноса.
 class _SlotSheet extends StatelessWidget {
   final List<Map<String, dynamic>> slots;
   const _SlotSheet({required this.slots});

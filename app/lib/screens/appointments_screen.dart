@@ -1,3 +1,5 @@
+/// Модуль screens/appointments_screen.dart.
+library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -7,6 +9,7 @@ import '../theme.dart';
 import '../ui.dart';
 import 'order_detail_screen.dart';
 
+/// Экран записей: предстоящие, завершённые, отменённые и неявки с ролевыми действиями.
 class AppointmentsScreen extends ConsumerStatefulWidget {
   const AppointmentsScreen({super.key});
 
@@ -15,6 +18,7 @@ class AppointmentsScreen extends ConsumerStatefulWidget {
       _AppointmentsScreenState();
 }
 
+/// Состояние списка записей: фильтр, обновление и действия.
 class _AppointmentsScreenState extends ConsumerState<AppointmentsScreen> {
   List<Map<String, dynamic>>? _items;
   String? _error;

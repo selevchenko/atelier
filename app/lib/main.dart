@@ -1,3 +1,5 @@
+/// Точка входа Flutter-приложения, тема, провайдеры и выбор стартового экрана.
+library;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -40,6 +42,7 @@ Future<void> main() async {
   runApp(UncontrolledProviderScope(container: container, child: const AtelierApp()));
 }
 
+/// Корневой виджет приложения: тема, провайдеры, маршрутизация и выбор стартового экрана.
 class AtelierApp extends ConsumerStatefulWidget {
   const AtelierApp({super.key});
 
@@ -47,6 +50,7 @@ class AtelierApp extends ConsumerStatefulWidget {
   ConsumerState<AtelierApp> createState() => _AtelierAppState();
 }
 
+/// Состояние корневого виджета: восстановление сессии, темы и подписок на авторизацию.
 class _AtelierAppState extends ConsumerState<AtelierApp> {
   final GlobalKey<NavigatorState> _navigatorKey = GlobalKey<NavigatorState>();
   late final GoRouter _router = GoRouter(
@@ -93,6 +97,7 @@ class _AtelierAppState extends ConsumerState<AtelierApp> {
   }
 }
 
+/// Виджет выбора между публичным каталогом, входом и рабочим пространством роли.
 class AuthGate extends ConsumerWidget {
   const AuthGate({super.key});
 

@@ -1,3 +1,5 @@
+/// Модуль screens/new_order_screen.dart.
+library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -8,6 +10,7 @@ import '../ui.dart';
 import 'admin_screens.dart';
 import 'order_detail_screen.dart';
 
+/// Экран создания заказа: клиент, изделие, услуги, материалы и закройщик.
 class NewOrderScreen extends ConsumerStatefulWidget {
   const NewOrderScreen({super.key});
 
@@ -15,6 +18,7 @@ class NewOrderScreen extends ConsumerStatefulWidget {
   ConsumerState<NewOrderScreen> createState() => _NewOrderScreenState();
 }
 
+/// Состояние нового заказа: справочники, расчёт и отправка.
 class _NewOrderScreenState extends ConsumerState<NewOrderScreen> {
   List<Map<String, dynamic>> _clients = [];
   List<Map<String, dynamic>> _cards = [];

@@ -1,3 +1,5 @@
+/// Модуль screens/measurement_screen.dart.
+library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -6,6 +8,7 @@ import '../providers.dart';
 import '../theme.dart';
 import '../ui.dart';
 
+/// Экран замера: значения полей карточки, примечание и сохранение.
 class MeasurementScreen extends ConsumerStatefulWidget {
   final String orderId;
   final Map<String, dynamic> detail;
@@ -16,6 +19,7 @@ class MeasurementScreen extends ConsumerStatefulWidget {
   ConsumerState<MeasurementScreen> createState() => _MeasurementScreenState();
 }
 
+/// Состояние замера: поля, обязательность, ошибки и сохранение.
 class _MeasurementScreenState extends ConsumerState<MeasurementScreen> {
   final Map<String, TextEditingController> _controllers = {};
   final _note = TextEditingController();

@@ -1,3 +1,5 @@
+/// Подключение к PostgreSQL и выполнение SQL.
+library;
 import 'dart:async';
 import 'dart:io';
 
@@ -13,6 +15,7 @@ class Db {
 
   Db(this._connection);
 
+  /// Операция базы данных: open.
   static Future<Db> open({
     required String host,
     required int port,
@@ -60,6 +63,7 @@ class Db {
     return completer.future;
   }
 
+  /// Операция базы данных: close.
   Future<void> close() => _connection.close();
 }
 

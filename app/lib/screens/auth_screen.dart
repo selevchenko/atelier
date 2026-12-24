@@ -1,3 +1,5 @@
+/// Модуль screens/auth_screen.dart.
+library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -6,6 +8,7 @@ import '../providers.dart';
 import '../theme.dart';
 import '../ui.dart';
 
+/// Экран входа по телефону или логину; запускает SMS-активацию и сброс пароля.
 class LoginScreen extends ConsumerStatefulWidget {
   const LoginScreen({super.key});
 
@@ -13,6 +16,7 @@ class LoginScreen extends ConsumerStatefulWidget {
   ConsumerState<LoginScreen> createState() => _LoginScreenState();
 }
 
+/// Состояние входа: поля, ошибки, отправка и переход к активации.
 class _LoginScreenState extends ConsumerState<LoginScreen> {
   final _login = TextEditingController();
   final _password = TextEditingController();
@@ -31,7 +35,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
     final login = _login.text.trim();
     final password = _password.text;
     if (login.isEmpty || password.isEmpty) {
-      setState(() => _error = 'Введите телефон или логин и пароль');
+      setState(() => _error = 'Укажите телефон или логин и пароль. Поля не могут быть пустыми.');
       return;
     }
     setState(() {
@@ -150,6 +154,7 @@ class _LoginScreenState extends ConsumerState<LoginScreen> {
   }
 }
 
+/// Экран активации клиента: телефон, SMS-код, пароль и подтверждение.
 class ActivationScreen extends ConsumerStatefulWidget {
   const ActivationScreen({super.key});
 
@@ -157,6 +162,7 @@ class ActivationScreen extends ConsumerStatefulWidget {
   ConsumerState<ActivationScreen> createState() => _ActivationScreenState();
 }
 
+/// Состояние активации: шаги, ошибки, запрос кода и вход.
 class _ActivationScreenState extends ConsumerState<ActivationScreen> {
   final _phone = TextEditingController();
   final _code = TextEditingController();
@@ -179,7 +185,7 @@ class _ActivationScreenState extends ConsumerState<ActivationScreen> {
   Future<void> _requestCode() async {
     final phone = phoneNormalize(_phone.text);
     if (phone.isEmpty) {
-      setState(() => _error = 'Введите телефон');
+      setState(() => _error = 'Укажите телефон в формате +7 999 000-00-01.');
       return;
     }
     setState(() {
@@ -232,15 +238,15 @@ class _ActivationScreenState extends ConsumerState<ActivationScreen> {
     final code = _code.text.trim();
     final password = _password.text;
     if (phone.isEmpty || code.isEmpty || password.isEmpty) {
-      setState(() => _error = 'Заполните телефон, код и пароль');
+      setState(() => _error = 'Укажите телефон, код из SMS и пароль (не короче 8 символов).');
       return;
     }
     if (password.length < 8) {
-      setState(() => _error = 'Пароль должен быть не короче 8 символов');
+      setState(() => _error = 'Пароль слишком короткий: нужно не менее 8 символов.');
       return;
     }
     if (password != _confirm.text) {
-      setState(() => _error = 'Пароли не совпадают');
+      setState(() => _error = 'Пароли не совпадают. Введите одинаковый пароль в обоих полях.');
       return;
     }
     setState(() {
@@ -346,6 +352,7 @@ class _ActivationScreenState extends ConsumerState<ActivationScreen> {
   }
 }
 
+/// Экран сброса пароля клиента по SMS-коду.
 class PasswordResetScreen extends ConsumerStatefulWidget {
   const PasswordResetScreen({super.key});
 
@@ -354,6 +361,7 @@ class PasswordResetScreen extends ConsumerStatefulWidget {
       _PasswordResetScreenState();
 }
 
+/// Состояние сброса пароля: телефон, код, пароль и подтверждение.
 class _PasswordResetScreenState extends ConsumerState<PasswordResetScreen> {
   final _phone = TextEditingController();
   final _code = TextEditingController();
@@ -375,7 +383,7 @@ class _PasswordResetScreenState extends ConsumerState<PasswordResetScreen> {
   Future<void> _requestCode() async {
     final phone = phoneNormalize(_phone.text);
     if (phone.isEmpty) {
-      setState(() => _error = 'Введите телефон');
+      setState(() => _error = 'Укажите телефон в формате +7 999 000-00-01.');
       return;
     }
     setState(() {
@@ -425,15 +433,15 @@ class _PasswordResetScreenState extends ConsumerState<PasswordResetScreen> {
     final code = _code.text.trim();
     final password = _password.text;
     if (phone.isEmpty || code.isEmpty || password.isEmpty) {
-      setState(() => _error = 'Заполните все поля');
+      setState(() => _error = 'Заполните телефон, новый пароль и подтверждение пароля.');
       return;
     }
     if (password.length < 8) {
-      setState(() => _error = 'Пароль должен быть не короче 8 символов');
+      setState(() => _error = 'Пароль слишком короткий: нужно не менее 8 символов.');
       return;
     }
     if (password != _confirm.text) {
-      setState(() => _error = 'Пароли не совпадают');
+      setState(() => _error = 'Пароли не совпадают. Введите одинаковый пароль в обоих полях.');
       return;
     }
     setState(() {

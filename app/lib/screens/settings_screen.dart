@@ -1,3 +1,5 @@
+/// Модуль screens/settings_screen.dart.
+library;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -6,6 +8,7 @@ import '../providers.dart';
 import '../theme.dart';
 import '../ui.dart';
 
+/// Экран профиля: данные пользователя, роли и выход.
 class ProfileScreen extends ConsumerWidget {
   const ProfileScreen({super.key});
 
@@ -66,6 +69,7 @@ class ProfileScreen extends ConsumerWidget {
   }
 }
 
+/// Экран настроек: тема, уведомления, офлайн-кэш и служебная информация.
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
 
@@ -180,6 +184,7 @@ class SettingsScreen extends ConsumerWidget {
   }
 }
 
+/// Справочный экран: версия, подсказки и сведения о приложении.
 class InfoScreen extends StatelessWidget {
   final String title;
   final String body;
